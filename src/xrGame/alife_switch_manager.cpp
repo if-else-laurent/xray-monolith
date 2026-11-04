@@ -78,6 +78,8 @@ void CALifeSwitchManager::remove_online(CSE_ALifeDynamicObject* object, bool upd
 
 		// Drop client-only children (m_bALifeControl=false, e.g. an online npc's
 		// bolt): they aren't in objects(), so add_offline_impl can't handle them.
+		// kt (#352): an item named among the children but not the object's own would be made its own offline
+		server().kt_drop_stray_children(object, "going offline");
 		m_saved_chidren = object->children;
 		m_saved_chidren.erase(
 			std::remove_if(
