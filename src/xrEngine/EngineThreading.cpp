@@ -128,12 +128,14 @@ void XRay::Engine::GameThread()
 	if (g_hud)
 	{
 		PROF_EVENT("g_hud OnFrameMT");
+		KtGameScope kt_cost(KtFrameCost::gt_hud);
 		g_hud->OnFrameMT();
 	}
 
 	if (g_pGameLevel && g_pGameLevel->bReady)
 	{
 		PROF_EVENT("SoundEvent_Dispatch");
+		KtGameScope kt_cost(KtFrameCost::gt_sound);
 		g_pGameLevel->SoundEvent_Dispatch();
 	}
 
@@ -142,6 +144,7 @@ void XRay::Engine::GameThread()
 		if (mt_Scheduler)
 		{
 			PROF_EVENT("Sheduler Deferred");
+			KtGameScope kt_cost(KtFrameCost::gt_sheduler);
 			::Engine.Sheduler.UpdateDeferred();
 			::Engine.Sheduler.UpdateFinalize();
 		}
@@ -149,6 +152,7 @@ void XRay::Engine::GameThread()
 
 	{
 		PROF_EVENT("seqParallel");
+		KtGameScope kt_cost(KtFrameCost::gt_parallel);
 		for (u32 pit = 0; pit < Device.seqParallel.size(); pit++)
 			Device.seqParallel[pit]();
 		Device.seqParallel.clear();
@@ -156,6 +160,7 @@ void XRay::Engine::GameThread()
 
 	{
 		PROF_EVENT("seqFrameMT");
+		KtGameScope kt_cost(KtFrameCost::gt_mt);
 		Device.seqFrameMT.Process(rp_Frame);
 	}
 
@@ -171,10 +176,12 @@ void XRay::Engine::GameThread()
     if (psLua_ParallelGC && Device.LuaGC)
     {
         PROF_EVENT("seqLuaGC");
+        KtGameScope kt_cost(KtFrameCost::gt_gc);
         // Do at least once
         do
         {
             Device.LuaGCCount++;
+            g_kt_frame.gt_gc_steps++;
             if (Device.LuaGC() == 1) // 1 informs that GC cycle is complete
             {
                 Device.LuaGCDone = true;

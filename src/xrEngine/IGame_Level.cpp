@@ -262,6 +262,8 @@ static void kt_chunk_setup()
 	}
 	Msg("* [kt spawn] objects come online after their models by %.0f ms a frame at most%s", g_kt_chunk.spawn_budget, g_kt_chunk.spawn_budget > 0.f ? "" : " (off: all at once)");
 	if (g_kt_frame.log_ms > 0.f) Msg("* [kt frame] frames longer than %.0f ms are told to the log by stages", g_kt_frame.log_ms);
+	if (LPCSTR k = strstr(params, "-kt_perf_log ")) sscanf(k + 13, "%f", &g_kt_frame.perf_s);
+	if (g_kt_frame.log_ms > 0.f && g_kt_frame.perf_s > 0.f) Msg("* [kt perf] all frames are summed and told every %.0f s", g_kt_frame.perf_s);
 	if (LPCSTR k = strstr(params, "-kt_static_radius "))
 	{
 		sscanf(k + 18, "%f", &g_kt_chunk.static_radius);

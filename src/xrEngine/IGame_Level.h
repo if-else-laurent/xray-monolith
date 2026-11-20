@@ -386,6 +386,14 @@ struct ENGINE_API KtFrameCost
 	enum Stage { logic, stream, server, spawn, destroy, models, textures, lua_gc, render, wait, stage_count };
 	float ms[stage_count];
 	u32 n[stage_count];
+	// What the game thread (XRay::Engine::GameThread) went on: the main thread waits for it in `wait` (#521, #292).
+	// Written by that thread (KtGameScope) between its start and the main thread's wait, read on the main thread
+	// after the wait. alife and script_gc are parts of parallel and are counted in both; mt is seqFrameMT
+	// (net_Update: the server's update with A-Life, the client's events); gc - the parallel Lua GC steps.
+	enum GameStage { gt_hud, gt_sound, gt_sheduler, gt_parallel, gt_alife, gt_script_gc, gt_mt, gt_gc, gt_count };
+	float gt_ms[gt_count];
+	u32 gt_gc_steps;
+	u32 lua_kb; // the scripts' heap, set by the level on the main thread once a frame
 	DWORD main_thread;
 	float log_ms;
 	float worst_spawn_ms; // the dearest single object that went online this frame
@@ -401,12 +409,31 @@ struct ENGINE_API KtFrameCost
 	{
 		ZeroMemory(ms, sizeof(ms));
 		ZeroMemory(n, sizeof(n));
+		ZeroMemory(gt_ms, sizeof(gt_ms));
+		gt_gc_steps = 0;
 		worst_spawn_ms = 0.f;
 		worst_spawn[0] = 0;
 	}
-	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0) { reset(); }
+	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), perf_s(60.f) { reset(); }
+	float perf_s; // -kt_perf_log <s>: the [kt perf] line of all frames every so many seconds, 0 off
 };
 extern ENGINE_API KtFrameCost g_kt_frame;
+
+// A part of the game thread's frame (KtFrameCost::GameStage); counts only off the main thread.
+struct KtGameScope
+{
+	KtFrameCost::GameStage stage;
+	bool on;
+	CTimer timer;
+	KtGameScope(KtFrameCost::GameStage s) : stage(s), on(g_kt_frame.log_ms > 0.f && g_kt_frame.main_thread && !g_kt_frame.on_main())
+	{
+		if (on) timer.Start();
+	}
+	~KtGameScope()
+	{
+		if (on) g_kt_frame.gt_ms[stage] += timer.GetElapsed_sec() * 1000.f;
+	}
+};
 
 struct KtFrameScope
 {

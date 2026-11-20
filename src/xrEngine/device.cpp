@@ -376,11 +376,13 @@ void CRenderDevice::on_idle()
 			const KtFrameCost& C = g_kt_frame;
 			string128 worst = "";
 			if (C.worst_spawn[0]) xr_sprintf(worst, ", dearest %s %.0f", C.worst_spawn, C.worst_spawn_ms);
-			Msg("* [kt frame] %u: %.0f ms - logic %.0f (stream %.0f, server %.0f, online %.0f x%u%s, offline %.0f x%u, models %.0f x%u, textures %.0f x%u, lua gc %.0f), render %.0f, wait %.0f",
+			Msg("* [kt frame] %u: %.0f ms - logic %.0f (stream %.0f, server %.0f, online %.0f x%u%s, offline %.0f x%u, models %.0f x%u, textures %.0f x%u, lua gc %.0f), render %.0f, wait %.0f (game thread: sheduler %.0f, parallel %.0f, alife %.0f, script gc %.0f, mt %.0f, gc %.0f x%u)",
 			    dwFrame, frame_ms, C.ms[KtFrameCost::logic], C.ms[KtFrameCost::stream], C.ms[KtFrameCost::server],
 			    C.ms[KtFrameCost::spawn], C.n[KtFrameCost::spawn], worst, C.ms[KtFrameCost::destroy], C.n[KtFrameCost::destroy],
 			    C.ms[KtFrameCost::models], C.n[KtFrameCost::models], C.ms[KtFrameCost::textures], C.n[KtFrameCost::textures],
-			    C.ms[KtFrameCost::lua_gc], C.ms[KtFrameCost::render], C.ms[KtFrameCost::wait]);
+			    C.ms[KtFrameCost::lua_gc], C.ms[KtFrameCost::render], C.ms[KtFrameCost::wait],
+			    C.gt_ms[KtFrameCost::gt_sheduler], C.gt_ms[KtFrameCost::gt_parallel], C.gt_ms[KtFrameCost::gt_alife],
+			    C.gt_ms[KtFrameCost::gt_script_gc], C.gt_ms[KtFrameCost::gt_mt], C.gt_ms[KtFrameCost::gt_gc], C.gt_gc_steps);
 		}
 		// what came online and went offline in the ten seconds after a change of neighbours, however short its frames
 		{
@@ -413,6 +415,50 @@ void CRenderDevice::on_idle()
 						    since, online, offline, online_ms, frames, last, worst);
 					since = 0;
 				}
+			}
+		}
+		// kt (#521, #328, #112, #292): all frames, not only the long ones, summed and told every perf_s seconds -
+		// how a long play slows down, and what the main thread waits for in `wait` (the game thread by its parts)
+		if (g_kt_frame.perf_s > 0.f && g_kt_frame.log_ms > 0.f && frame_ms > 0.f && g_pGameLevel && g_loading_events.empty())
+		{
+			static CTimer window;
+			static bool started = false;
+			static u32 frames, over33, over50, gc_steps;
+			static float sum, worst, logic, render, wait, gt[KtFrameCost::gt_count];
+			const KtFrameCost& C = g_kt_frame;
+			if (!started)
+			{
+				started = true;
+				frames = over33 = over50 = gc_steps = 0;
+				sum = worst = logic = render = wait = 0.f;
+				ZeroMemory(gt, sizeof(gt));
+				window.Start();
+			}
+			frames++;
+			sum += frame_ms;
+			if (frame_ms > worst) worst = frame_ms;
+			if (frame_ms > 33.f) over33++;
+			if (frame_ms > 50.f) over50++;
+			logic += C.ms[KtFrameCost::logic];
+			render += C.ms[KtFrameCost::render];
+			wait += C.ms[KtFrameCost::wait];
+			for (int i = 0; i < KtFrameCost::gt_count; i++) gt[i] += C.gt_ms[i];
+			gc_steps += C.gt_gc_steps;
+			const float secs = window.GetElapsed_sec();
+			if (secs >= C.perf_s)
+			{
+				size_t vm_free = 0, vm_reserved = 0, vm_committed = 0;
+				vminfo(&vm_free, &vm_reserved, &vm_committed);
+				const float f = 1.f / float(frames);
+				Msg("* [kt perf] %u min of the game: %u frames in %.0f s, %.1f fps, frame %.1f ms (longest %.0f, over 33 ms %u, over 50 ms %u); "
+				    "per frame logic %.1f, render %.1f, wait %.1f; game thread hud %.1f, sound %.1f, sheduler %.1f, parallel %.1f "
+				    "(alife %.1f, script gc %.1f), mt %.1f, gc %.1f x%.1f; lua %u MB, committed %u MB, objects %u",
+				    dwTimeContinual / 60000, frames, secs, float(frames) / secs, sum * f, worst, over33, over50,
+				    logic * f, render * f, wait * f, gt[KtFrameCost::gt_hud] * f, gt[KtFrameCost::gt_sound] * f,
+				    gt[KtFrameCost::gt_sheduler] * f, gt[KtFrameCost::gt_parallel] * f, gt[KtFrameCost::gt_alife] * f,
+				    gt[KtFrameCost::gt_script_gc] * f, gt[KtFrameCost::gt_mt] * f, gt[KtFrameCost::gt_gc] * f, float(gc_steps) * f,
+				    C.lua_kb / 1024, u32(vm_committed >> 20), g_pGameLevel->Objects.o_count());
+				started = false;
 			}
 		}
 		g_kt_frame.reset();

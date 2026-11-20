@@ -116,6 +116,7 @@ void CALifeUpdateManager::update_scheduled(bool init_ef)
 void CALifeUpdateManager::update()
 {
 	PROF_EVENT("AI: A-Life Update");
+	KtGameScope kt_cost(KtFrameCost::gt_alife); // kt (#521): when it runs in seqParallel
 	update_switch();
 	update_scheduled(false);
 }

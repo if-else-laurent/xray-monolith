@@ -1387,6 +1387,9 @@ void CLevel::OnFrame()
 	}
 
 	kt_watch_location(); // seamless world experiment (kt)
+	// kt (#521, #112): the scripts' heap for the [kt perf] line; here the game thread does not run yet
+	if (g_kt_frame.log_ms > 0.f)
+		g_kt_frame.lua_kb = u32(lua_gc(ai().script_engine().lua(), LUA_GCCOUNT, 0));
 
 	// update static sounds
 	if (!g_dedicated_server)
@@ -1439,6 +1442,7 @@ void CLevel::script_gc()
 	{
 		PROF_EVENT("CLevel::script_gc");
 		KtFrameScope kt_cost(KtFrameCost::lua_gc);
+		KtGameScope kt_game_cost(KtFrameCost::gt_script_gc); // when it runs in seqParallel
 		lua_gc(ai().script_engine().lua(), LUA_GCSTEP, psLUA_GCSTEP);
 	}
 	
