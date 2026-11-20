@@ -154,9 +154,21 @@ void XRay::Engine::GameThread()
 		Device.seqParallel.clear();
 	}
 
+	{
+		PROF_EVENT("seqFrameMT");
+		Device.seqFrameMT.Process(rp_Frame);
+	}
+
     // demonized: While Renderer prepares frame and GPU renders it, use time opportunity to repeatedly call Lua GC with small step value
     // Reduces stutters since less work will be done in main GC step or no work at all
-    static auto LuaGC = []()
+    // kt (Anomaly/GAMMA/Monolith, #292): the steps run here, on this thread after seqFrameMT, not as a task of their own.
+    // As a task (secondary_tasks.run) they ran beside seqFrameMT, whose net_Update (mt_network, on by default: A-Life's
+    // update with its switches online and offline, the client's events, spawns and their binders) executes Lua on the
+    // same lua_State. LuaJIT is not thread-safe: with lua_parallel_gc 1 GAMMA crashed in lj_gc.c gc_traverse_trace
+    // under lua_gc on a pool thread. Here the steps overlap only what every other Lua of this thread already overlaps
+    // (the scheduler, sound events, seqParallel with its script_gc): the main thread's render and the bones and
+    // particles tasks, which do not touch Lua. They still go while the main thread renders.
+    if (psLua_ParallelGC && Device.LuaGC)
     {
         PROF_EVENT("seqLuaGC");
         // Do at least once
@@ -170,12 +182,5 @@ void XRay::Engine::GameThread()
             }
 
         } while (Device.isRendering && Device.LuaGCCount < psLua_ParallelGC_CallAmount);
-    };
-    if (psLua_ParallelGC && Device.LuaGC)
-        Device.secondary_tasks.run(LuaGC);
-
-	{
-		PROF_EVENT("seqFrameMT");
-		Device.seqFrameMT.Process(rp_Frame);
-	}
+    }
 }
