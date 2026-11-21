@@ -7,8 +7,10 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "../xrEngine/IGame_Level.h"
 #include "alife_switch_manager.h"
 #include "xrServer_Objects_ALife.h"
+#include "xrServer_Objects_ALife_Monsters.h"
 #include "alife_graph_registry.h"
 #include "alife_object_registry.h"
 #include "alife_schedule_registry.h"
@@ -83,6 +85,28 @@ void CALifeSwitchManager::remove_online(CSE_ALifeDynamicObject* object, bool upd
 		server().kt_drop_stray_children(object, "going offline");
 		m_saved_chidren = object->children;
 		CSE_ALifeTraderAbstract* inventory_owner = smart_cast<CSE_ALifeTraderAbstract*>(object);
+
+		// kt (Anomaly/Monolith, #543): the children left out below, as they cannot be saved, are of two kinds. One
+		// the client made (a missile in the hands): A-Life never took it (create() refuses what cannot be saved),
+		// and Perform_destroy deletes it. The other A-Life made itself - a bolt a script put into an owner that
+		// was offline (spawn_item registers it whatever can_save says). Perform_destroy takes that one off its
+		// owner, destroys its entity and frees its id, and nobody told A-Life: it went on holding the bolt, online
+		// by its flag, in the level's list, under an id that is free. Switched offline on the next pass, the bolt
+		// freed the id a second time; the id was then given to two objects, and what is asked by the id answered
+		// with the wrong one - a new squad's id naming a bolt to the scripts, an object deleted while the level's
+		// list held it (the crash in switch_object). Those children are remembered here and leave A-Life below.
+		xr_vector<ALife::_OBJECT_ID> kt_unsaved;
+		if (inventory_owner)
+		{
+			xr_vector<ALife::_OBJECT_ID>::const_iterator kt_i = object->children.begin();
+			for (; kt_i != object->children.end(); ++kt_i)
+			{
+				CSE_ALifeDynamicObject* child = objects().object(*kt_i, true);
+				if (child && child->m_bALifeControl && !child->can_save() && server().ID_to_entity(*kt_i) == child)
+					kt_unsaved.push_back(*kt_i);
+			}
+		}
+
 		if (inventory_owner)
 		{
 			m_saved_chidren.erase(
@@ -101,12 +125,44 @@ void CALifeSwitchManager::remove_online(CSE_ALifeDynamicObject* object, bool upd
 		_OBJECT_ID object_id = object->ID;
 		object->ID = server().PerformIDgen(object_id);
 
+		// kt (Anomaly/Monolith, #543): the owner's own children that cannot be saved leave A-Life with their
+		// owner's going offline - what add_offline_impl does to such children of a box. The id is taken back
+		// first: release() frees it, once. release() calls the scripts (on_unregister): the list add_offline is to
+		// walk is kept apart from the member, which another remove_online would write over.
+		xr_vector<ALife::_OBJECT_ID> kt_saved;
+		if (!kt_unsaved.empty())
+			kt_saved = m_saved_chidren;
+
+		for (u32 kt_n = 0; kt_n < kt_unsaved.size(); ++kt_n)
+		{
+			const ALife::_OBJECT_ID kt_id = kt_unsaved[kt_n];
+			CSE_ALifeDynamicObject* child = objects().object(kt_id, true);
+			if (!child || !child->m_bALifeControl)
+				continue;
+
+			if (child->ID_Parent != 0xffff || server().ID_to_entity(kt_id) || !server().kt_id_is_free(kt_id))
+			{
+				Msg("! [kt alife] %s (%s, id %u, parent %u) cannot be saved and its owner %s goes offline, but %s: it "
+				    "stays in A-Life (#543)",
+				    child->name_replace(), *child->s_name, u32(kt_id), u32(child->ID_Parent), object->name_replace(),
+				    child->ID_Parent != 0xffff
+					    ? "it has an owner still"
+					    : server().ID_to_entity(kt_id) ? "the server holds an entity under its id" : "its id is not free");
+				continue;
+			}
+
+			Msg("* [kt alife] %s (%s, id %u) cannot be saved and its owner %s goes offline: it leaves A-Life (#543)",
+			    child->name_replace(), *child->s_name, u32(kt_id), object->name_replace());
+			child->ID = server().PerformIDgen(kt_id);
+			release(child, true);
+		}
+
 #ifdef DEBUG
 	if (psAI_Flags.test(aiALife))
 		Msg						("[LSS] Destroying object [%s][%s][%d]",object->name_replace(),*object->s_name,object->ID);
 #endif
 
-		object->add_offline(m_saved_chidren, update_registries);
+		object->add_offline(kt_unsaved.empty() ? m_saved_chidren : kt_saved, update_registries);
 	STOP_PROFILE
 }
 

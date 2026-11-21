@@ -486,9 +486,10 @@ void CSE_ALifeInventoryBox::add_offline(const xr_vector<ALife::_OBJECT_ID>& save
 
 		if (!child->can_save())
 		{
+			// kt (Anomaly/Monolith, #549): the list walked is a copy, and the release does not shorten it: the
+			// step back looked at the released child once more and left the last child out - online by its
+			// flag, in the level's list, under a free id (what #543 is made of)
 			object->alife().release(child);
-			--i;
-			--n;
 			continue;
 		}
 		child->clear_client_data();
