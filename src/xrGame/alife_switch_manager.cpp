@@ -294,6 +294,23 @@ void CALifeSwitchManager::try_switch_offline(CSE_ALifeDynamicObject* I)
 
 void CALifeSwitchManager::switch_object(CSE_ALifeDynamicObject* I)
 {
+	// kt (#543), diagnostic only, with the world: an object online by its flag which the server does not hold
+	// under its id - its entity was destroyed (the id freed, and given to another object afterwards) while A-Life
+	// went on keeping it. A squad is online without an entity. A line once an id.
+	if (g_kt_chunk.active && I->m_bOnline && server().ID_to_entity(I->ID) != I &&
+		!smart_cast<CSE_ALifeOnlineOfflineGroup*>(I))
+	{
+		static xr_set<u16> kt_told;
+		if (kt_told.size() < 64 && kt_told.insert(I->ID).second)
+		{
+			CSE_Abstract* held = server().ID_to_entity(I->ID);
+			Msg("! [kt alife] %s (%s, id %u, parent %u, %s) is online for A-Life, while the server holds %s under its "
+			    "id (#543)",
+			    I->name_replace(), *I->s_name, u32(I->ID), u32(I->ID_Parent),
+			    I->m_bALifeControl ? "under A-Life" : "not under A-Life", held ? held->name_replace() : "nothing");
+		}
+	}
+
 	if (I->redundant())
 	{
 		release(I);

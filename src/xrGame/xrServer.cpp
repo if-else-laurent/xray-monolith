@@ -907,6 +907,8 @@ if( dbg_net_Draw_Flags.test( dbg_destroy ) )
 	P->owner = NULL;
 	if (!ai().get_alife() || !P->m_bALifeControl)
 	{
+		if (CALifeSimulator* kt_alife = const_cast<CALifeSimulator*>(ai().get_alife()))
+			kt_alife->kt_entity_destroying(P); // kt (#543)
 		F_entity_Destroy(P);
 	}
 }

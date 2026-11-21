@@ -306,6 +306,12 @@ public:
 SERVER_ENTITY_DECLARE_BEGIN(CSE_ALifeDynamicObject, CSE_ALifeObject)
 	ALife::_TIME_ID m_tTimeID;
 	u64 m_switch_counter;
+	// kt (#543): which registries of A-Life hold this object - the registry of objects (set as it takes the
+	// object; taken off by the id alone, so the bit stays), the level's list (set and cleared with the record). An
+	// object deleted with a bit set asks those registries and leaves them (CALifeSimulatorBase::kt_object_dying);
+	// one released the usual way costs a search by its id.
+	enum { kt_held_objects = 1, kt_held_level = 2 };
+	u8 kt_held;
 
 	CSE_ALifeDynamicObject(LPCSTR caSection);
 	virtual ~CSE_ALifeDynamicObject();

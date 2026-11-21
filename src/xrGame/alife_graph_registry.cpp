@@ -190,6 +190,31 @@ void CALifeGraphRegistry::add(CSE_ALifeDynamicObject* object, GameGraph::_GRAPH_
 		level().add(object);
 }
 
+bool CALifeGraphRegistry::kt_forget(CSE_ALifeDynamicObject* object)
+{
+	bool found = false;
+
+	if (object->m_tGraphID < m_objects.size())
+	{
+		OBJECT_REGISTRY& registry = m_objects[object->m_tGraphID].objects();
+		OBJECT_REGISTRY::_const_iterator I = registry.objects().find(object->ID);
+		if (I != registry.objects().end() && (*I).second == object)
+		{
+			registry.remove(object->ID, true);
+			found = true;
+		}
+	}
+
+	xr_vector<CSE_ALifeDynamicObject*>::iterator T = std::find(m_temp.begin(), m_temp.end(), object);
+	if (T != m_temp.end())
+	{
+		m_temp.erase(T);
+		found = true;
+	}
+
+	return (found);
+}
+
 void CALifeGraphRegistry::remove(CSE_ALifeDynamicObject* object, GameGraph::_GRAPH_ID game_vertex_id, bool update)
 {
 	if (object->used_ai_locations() /**&& object->interactive()/**/)

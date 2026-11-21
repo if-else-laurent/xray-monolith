@@ -58,6 +58,7 @@ protected:
 	bool m_initialized;
 	shared_str* m_server_command_line;
 	bool m_can_register_objects;
+	bool kt_unloading; // kt (#543): unload() is deleting the registries with all their objects
 	// temp
 	ALife::SCHEDULE_P_VECTOR m_tpaCombatGroups[2];
 
@@ -112,6 +113,10 @@ public:
 	void register_object(CSE_ALifeDynamicObject* object, bool add_object = false);
 	void unregister_object(CSE_ALifeDynamicObject* object, bool alife_query = true);
 	void release(CSE_Abstract* object, bool alife_query = true);
+	// kt (Anomaly/Monolith, #543): an object is being deleted (its destructor; no virtual call of it is the
+	// object's own any more), and an entity is about to be deleted by the server (still whole)
+	void kt_object_dying(CSE_ALifeDynamicObject* object);
+	void kt_entity_destroying(CSE_Abstract* entity);
 	void create(CSE_ALifeDynamicObject*& object, CSE_ALifeDynamicObject* spawn_object,
 	            const ALife::_SPAWN_ID& spawn_id);
 	void create(CSE_ALifeObject* object);
