@@ -10,7 +10,7 @@
 
 #include "ai_space.h"
 
-// kt (Anomaly/Monolith, #543), alife_simulator_base.cpp
+// kt (#543), alife_simulator_base.cpp
 extern void kt_alife_double_id(LPCSTR registry, CSE_ALifeDynamicObject* coming, CSE_ALifeDynamicObject* held);
 
 IC CALifeLevelRegistry::CALifeLevelRegistry(const GameGraph::_LEVEL_ID& level_id)
@@ -33,7 +33,7 @@ IC void CALifeLevelRegistry::add(CSE_ALifeDynamicObject* object)
 		Msg				("[LSS] adding object [%s][%d] to current level",object->name_replace(),object->ID);
 	}
 #endif
-	// kt (Anomaly/Monolith, #543): add() below does nothing when the id is held; held by another object, that is
+	// kt (#543): add() below does nothing when the id is held; held by another object, that is
 	// two objects under one id - told to the log
 	_REGISTRY::const_iterator kt_record = objects().find(object->ID);
 	if (kt_record != objects().end() && (*kt_record).second != object)

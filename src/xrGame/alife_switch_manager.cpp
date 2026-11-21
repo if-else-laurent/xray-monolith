@@ -126,7 +126,7 @@ void CALifeSwitchManager::remove_online(CSE_ALifeDynamicObject* object, bool upd
 		object->ID = server().PerformIDgen(object_id);
 
 		// kt (Anomaly/Monolith, #543): the owner's own children that cannot be saved leave A-Life with their
-		// owner's going offline - what add_offline_impl does to such children of a box. The id is taken back
+		// owner's going offline - what add_offline does to such children of a box and of a monster. The id is taken back
 		// first: release() frees it, once. release() calls the scripts (on_unregister): the list add_offline is to
 		// walk is kept apart from the member, which another remove_online would write over.
 		xr_vector<ALife::_OBJECT_ID> kt_saved;

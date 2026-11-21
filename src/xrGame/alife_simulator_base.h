@@ -113,7 +113,7 @@ public:
 	void register_object(CSE_ALifeDynamicObject* object, bool add_object = false);
 	void unregister_object(CSE_ALifeDynamicObject* object, bool alife_query = true);
 	void release(CSE_Abstract* object, bool alife_query = true);
-	// kt (Anomaly/Monolith, #543): an object is being deleted (its destructor; no virtual call of it is the
+	// kt (#543): an object is being deleted (its destructor; no virtual call of it is the
 	// object's own any more), and an entity is about to be deleted by the server (still whole)
 	void kt_object_dying(CSE_ALifeDynamicObject* object);
 	void kt_entity_destroying(CSE_Abstract* entity);

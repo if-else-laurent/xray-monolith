@@ -275,7 +275,7 @@ void CALifeSimulatorBase::create(CSE_ALifeObject* object)
 		register_object(dynamic_object, true);
 }
 
-// kt (Anomaly/Monolith, #543): who is the caller. The stack walk of dbghelp may block for good under Wine (see
+// kt (#543): who is the caller. The stack walk of dbghelp may block for good under Wine (see
 // xrDebugNew.cpp), so the return addresses are taken raw and written as offsets into the exe: the pdb of the build
 // (archives/engine/seamless-<commit>-local) names them afterwards. The stack of Lua goes first.
 static void kt_log_callers()

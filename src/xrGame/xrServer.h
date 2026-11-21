@@ -156,7 +156,7 @@ private:
 
 private:
 	id_generator_type m_tID_Generator;
-	xr_set<u16> kt_ids_kept; // kt (#543): ids entity_Destroy did not free, as another entity holds them
+	xr_set<u16> kt_ids_kept; // kt (Anomaly/Monolith, #543): ids entity_Destroy did not free, as another entity holds them
 	secure_messaging::seed_generator m_seed_generator;
 
 protected:
