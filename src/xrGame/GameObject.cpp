@@ -125,7 +125,6 @@ void CGameObject::net_Destroy()
 
 	xr_delete(m_ini_file);
 
-	m_script_clsid = -1;
     if (Visual() && Visual()->dcast_PKinematics())
     {
         IKinematics* K = Visual()->dcast_PKinematics();
@@ -159,6 +158,10 @@ void CGameObject::net_Destroy()
 	//.	Parent									= 0;
 
 	CScriptBinder::net_Destroy();
+
+	// kt (#305): the class id is reset after the binder's net_destroy, not before it: a script binder
+	// reading obj:clsid() there got -1 (db.del_obj never called del_stalker, db.OnlineStalkers only grew)
+	m_script_clsid = -1;
 
 	xr_delete(m_lua_game_object);
 	m_spawned = false;
