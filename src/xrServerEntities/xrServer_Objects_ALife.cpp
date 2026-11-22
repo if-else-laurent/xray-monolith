@@ -680,10 +680,23 @@ CSE_ALifeDynamicObject::CSE_ALifeDynamicObject(LPCSTR caSection) : CSE_ALifeObje
 {
 	m_tTimeID = 0;
 	m_switch_counter = u64(-1);
+	kt_held = 0;
 }
+
+#ifdef XRGAME_EXPORTS
+extern void kt_alife_object_dying(CSE_ALifeDynamicObject* object); // alife_simulator_base.cpp
+#endif
 
 CSE_ALifeDynamicObject::~CSE_ALifeDynamicObject()
 {
+#ifdef XRGAME_EXPORTS
+	// kt (#543): an object deleted while the level's list of A-Life still held it was called by
+	// switch_object at the next round of the list: a crash in CSE_Abstract::load (the freed object's table of
+	// virtual functions). Whatever path deletes the object, it comes here: the registries are asked, the object is
+	// taken off them, and the path is told to the log.
+	if (kt_held)
+		kt_alife_object_dying(this);
+#endif
 }
 
 void CSE_ALifeDynamicObject::STATE_Write(NET_Packet& tNetPacket)

@@ -11,6 +11,8 @@
 #include "game_sv_mp.h"
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "ai_space.h"
+#include "alife_simulator.h"
+#include "script_engine.h"
 #include "../xrEngine/IGame_Persistent.h"
 #include "string_table.h"
 #include "object_broker.h"
@@ -869,8 +871,35 @@ if( dbg_net_Draw_Flags.test( dbg_destroy ) )
 		Msg	("xrServer::entity_Destroy : [%d][%s][%s]",P->ID,P->name(),P->name_replace());
 #endif
 	R_ASSERT(P);
-	entities.erase(P->ID);
-	m_tID_Generator.vfFreeID(P->ID, Device.TimerAsync());
+	// kt (Anomaly/Monolith, #543): under a doubled id the record erased was another entity's, and its id was freed
+	// while it lived; an id freed a second time is given to two objects afterwards. Both are told to the log and
+	// not done.
+	xrS_entities::iterator kt_held = entities.find(P->ID);
+	if (kt_held != entities.end() && kt_held->second != P)
+	{
+		Msg("! [kt alife] entity_Destroy of %s (%s, id %u, parent %u): the server holds %s (%s) under this id - its "
+		    "record and the id stay (#543)",
+		    P->name_replace(), *P->s_name, u32(P->ID), u32(P->ID_Parent), kt_held->second->name_replace(),
+		    *kt_held->second->s_name);
+		ai().script_engine().print_stack();
+		kt_ids_kept.insert(P->ID);
+	}
+	else
+	{
+		if (kt_held != entities.end())
+			entities.erase(kt_held);
+
+		if (m_tID_Generator.kt_is_free(P->ID))
+		{
+			Msg("! [kt alife] entity_Destroy of %s (%s, id %u, parent %u, %s): the id is free already - not freed "
+			    "twice (#543)",
+			    P->name_replace(), *P->s_name, u32(P->ID), u32(P->ID_Parent),
+			    P->m_bALifeControl ? "under A-Life" : "not under A-Life");
+			ai().script_engine().print_stack();
+		}
+		else
+			m_tID_Generator.vfFreeID(P->ID, Device.TimerAsync());
+	}
 
 	if (P->owner && P->owner->owner == P)
 		P->owner->owner = NULL;
@@ -878,6 +907,8 @@ if( dbg_net_Draw_Flags.test( dbg_destroy ) )
 	P->owner = NULL;
 	if (!ai().get_alife() || !P->m_bALifeControl)
 	{
+		if (CALifeSimulator* kt_alife = const_cast<CALifeSimulator*>(ai().get_alife()))
+			kt_alife->kt_entity_destroying(P); // kt (#543)
 		F_entity_Destroy(P);
 	}
 }

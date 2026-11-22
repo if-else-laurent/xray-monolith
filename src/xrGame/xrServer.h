@@ -156,6 +156,7 @@ private:
 
 private:
 	id_generator_type m_tID_Generator;
+	xr_set<u16> kt_ids_kept; // kt (Anomaly/Monolith, #543): ids entity_Destroy did not free, as another entity holds them
 	secure_messaging::seed_generator m_seed_generator;
 
 protected:
@@ -172,10 +173,26 @@ public:
 	IC void clear_ids()
 	{
 		m_tID_Generator = id_generator_type();
+		kt_ids_kept.clear();
+	}
+
+	// kt (Anomaly/Monolith, #543): whether nobody holds the id - asked before an id is taken back by its number
+	IC bool kt_id_is_free(u16 ID) const
+	{
+		return (m_tID_Generator.kt_is_free(ID));
 	}
 
 	IC u16 PerformIDgen(u16 ID)
 	{
+		// kt (Anomaly/Monolith, #543): entity_Destroy does not free an id another entity holds (ids doubled), so
+		// the object that asks for its own id back right after (remove_online) would find it taken: "Requesting
+		// ID has already been used!". That one request keeps the id as it did before; any other request for an id
+		// in use stops the game as it always did.
+		if (!kt_ids_kept.empty() && kt_ids_kept.erase(ID) && !m_tID_Generator.kt_is_free(ID))
+		{
+			Msg("! [kt alife] id %u is asked back while another entity holds it: left as it is (#543)", u32(ID));
+			return (ID);
+		}
 		return (m_tID_Generator.tfGetID(ID));
 	}
 

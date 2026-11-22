@@ -103,6 +103,19 @@ public:
 		return (tfGetFromBlock(*I, tValueID));
 	}
 
+	// kt (Anomaly/Monolith, #543): whether the id is free now. xrServer::entity_Destroy asks before freeing it: an
+	// id freed twice is then given to two objects, and a block freed past its size writes over the next one.
+	IC bool kt_is_free(VALUE_ID tValueID) const
+	{
+		const u32 block_id = u32(tValueID - tMinValue) / tBlockSize;
+		if (block_id >= u32(m_tBlockCount))
+			return (false);
+
+		const SID_Block& block = m_tppBlocks[block_id];
+		const TYPE_ID* const end = block.m_tpIDs + block.m_tCount;
+		return (std::find(block.m_tpIDs, end, TYPE_ID((tValueID - tMinValue) % tBlockSize)) != end);
+	}
+
 	IC void vfFreeID(VALUE_ID tValueID, TIME_ID tTimeID)
 	{
 		BLOCK_ID l_tBlockID = tfGetBlockByValue(tValueID);

@@ -8,6 +8,7 @@
 
 #include "pch_script.h"
 #include "alife_simulator_base.h"
+#include "../xrEngine/IGame_Level.h"
 #include "alife_simulator_header.h"
 #include "alife_time_manager.h"
 #include "alife_spawn_registry.h"
@@ -22,6 +23,9 @@
 #include "level_graph.h"
 #include "inventory_upgrade_manager.h"
 #include "level.h"
+#include "ai_space.h"
+#include "alife_simulator.h"
+#include "script_engine.h"
 
 #pragma warning(push)
 #pragma warning(disable:4995)
@@ -48,6 +52,7 @@ CALifeSimulatorBase::CALifeSimulatorBase(xrServer* server, LPCSTR section)
 
 	random().seed(u32(CPU::QPC() & 0xffffffff));
 	m_can_register_objects = true;
+	kt_unloading = false;
 }
 
 CALifeSimulatorBase::~CALifeSimulatorBase()
@@ -62,6 +67,9 @@ void CALifeSimulatorBase::destroy()
 
 void CALifeSimulatorBase::unload()
 {
+	// kt (#543): the registry of objects deletes every object while the other registries still hold them - that
+	// is the order of the game, and they are deleted next: nothing to ask and nothing to tell here
+	kt_unloading = true;
 	xr_delete(m_objects);
 	xr_delete(m_header);
 	xr_delete(m_time_manager);
@@ -73,6 +81,7 @@ void CALifeSimulatorBase::unload()
 	xr_delete(m_groups);
 	xr_delete(m_registry_container);
 	xr_delete(m_upgrade_manager);
+	kt_unloading = false;
 	m_initialized = false;
 
 	if (g_pGameLevel)
@@ -266,6 +275,103 @@ void CALifeSimulatorBase::create(CSE_ALifeObject* object)
 		register_object(dynamic_object, true);
 }
 
+// kt (#543): who is the caller. The stack walk of dbghelp may block for good under Wine (see
+// xrDebugNew.cpp), so the return addresses are taken raw and written as offsets into the exe: the pdb of the build
+// (archives/engine/seamless-<commit>-local) names them afterwards. The stack of Lua goes first.
+static void kt_log_callers()
+{
+	ai().script_engine().print_stack();
+
+	void* frames[40];
+	const USHORT count = RtlCaptureStackBackTrace(1, 40, frames, nullptr);
+	const size_t base = size_t(GetModuleHandle(nullptr));
+	string1024 line;
+	line[0] = 0;
+	for (USHORT i = 0; i < count; ++i)
+	{
+		string32 one;
+		xr_sprintf(one, " %Ix", size_t(frames[i]) - base);
+		xr_strcat(line, one);
+	}
+	Msg("! [kt alife] callers, exe+%s, frame %u, thread %u", line, Device.dwFrame, u32(GetCurrentThreadId()));
+}
+
+// called by ~CSE_ALifeDynamicObject for an object a registry of A-Life has ever taken
+void kt_alife_object_dying(CSE_ALifeDynamicObject* object)
+{
+	if (CALifeSimulator* alife = const_cast<CALifeSimulator*>(ai().get_alife()))
+		alife->kt_object_dying(object);
+}
+
+void kt_alife_double_id(LPCSTR registry, CSE_ALifeDynamicObject* coming, CSE_ALifeDynamicObject* held)
+{
+	// with the world only, as the rest of this net
+	if (!g_kt_chunk.active)
+		return;
+
+	// the line once an id: a loop of spawns would fill the log
+	static xr_set<u16> told;
+	if (told.size() >= 64 || !told.insert(coming->ID).second)
+		return;
+
+	Msg("! [kt alife] two objects under one id %u: %s (%s, parent %u, %s) comes into %s, where %s (%s, parent %u, %s) "
+	    "holds the id - the one coming is not added (#543)",
+	    u32(coming->ID), coming->name_replace(), *coming->s_name, u32(coming->ID_Parent),
+	    coming->m_bOnline ? "online" : "offline", registry, held->name_replace(), *held->s_name, u32(held->ID_Parent),
+	    held->m_bOnline ? "online" : "offline");
+	kt_log_callers();
+}
+
+void CALifeSimulatorBase::kt_object_dying(CSE_ALifeDynamicObject* object)
+{
+	// with the world only: without it the game deletes and keeps its objects as it always did
+	if (kt_unloading || !g_kt_chunk.active || !m_objects || !m_graph_objects)
+		return;
+
+	string128 where;
+	where[0] = 0;
+	if (m_objects->kt_forget(object))
+		xr_strcat(where, " the registry of objects,");
+	if (CALifeLevelRegistry* level = m_graph_objects->kt_level())
+		if (level->kt_forget(object))
+			xr_strcat(where, " the level's list (switch_object),");
+
+	// an object released the usual way ends here: a search by its id in the registry of objects, nothing found
+	if (!where[0])
+		return;
+
+	// not asked: the vertices other than the object's own, the registries of smart terrains and of squads (the
+	// schedule is asked by kt_entity_destroying, while the object is whole)
+	if (m_graph_objects->kt_forget(object))
+		xr_strcat(where, " its vertex of the graph,");
+
+	Msg("! [kt alife] %s (%s, id %u, parent %u, %s, %s) is deleted while still on:%s taken off (#543)",
+	    object->name_replace(), *object->s_name, u32(object->ID), u32(object->ID_Parent),
+	    object->m_bOnline ? "online" : "offline", object->m_bALifeControl ? "under A-Life" : "not under A-Life", where);
+	kt_log_callers();
+}
+
+void CALifeSimulatorBase::kt_entity_destroying(CSE_Abstract* entity)
+{
+	if (kt_unloading || !g_kt_chunk.active || !m_scheduled)
+		return;
+
+	// the schedule holds the object by its other base: only here, while the object is whole, the two compare
+	CSE_ALifeSchedulable* schedulable = smart_cast<CSE_ALifeSchedulable*>(entity);
+	if (!schedulable)
+		return;
+
+	CALifeScheduleRegistry::_REGISTRY::const_iterator I = m_scheduled->objects().find(entity->ID);
+	if (I == m_scheduled->objects().end() || (*I).second != schedulable)
+		return;
+
+	Msg("! [kt alife] %s (%s, id %u, parent %u, %s) is deleted while still on the schedule of A-Life: taken off (#543)",
+	    entity->name_replace(), *entity->s_name, u32(entity->ID), u32(entity->ID_Parent),
+	    entity->m_bALifeControl ? "under A-Life" : "not under A-Life");
+	kt_log_callers();
+	static_cast<CSafeMapIterator<ALife::_OBJECT_ID, CSE_ALifeSchedulable, std::less<ALife::_OBJECT_ID>, false>&>(*m_scheduled).remove(entity->ID, true);
+}
+
 void CALifeSimulatorBase::release(CSE_Abstract* abstract, bool alife_query)
 {
 #ifdef DEBUG
@@ -275,6 +381,24 @@ void CALifeSimulatorBase::release(CSE_Abstract* abstract, bool alife_query)
 #endif
 	CSE_ALifeDynamicObject* object = objects().object(abstract->ID);
 	VERIFY(object);
+
+	// kt (#543): the registry is asked by the id, and under a doubled id it answers with another
+	// object: that one was unregistered and left alone, and the one to release stayed in the lists it stood in.
+	// (No object under the id at all was a crash on the next line.) The other is not touched; the one asked for
+	// leaves A-Life, and its destructor takes it off whatever still holds it.
+	// With the world only: the destructor's taking the object off the lists (kt_object_dying) works with it.
+	if (g_kt_chunk.active && object != smart_cast<CSE_ALifeDynamicObject*>(abstract))
+	{
+		Msg("! [kt alife] release of %s (%s, id %u, parent %u): the registry of objects holds %s under this id - "
+		    "the registry is left as it is (#543)",
+		    abstract->name_replace(), *abstract->s_name, u32(abstract->ID), u32(abstract->ID_Parent),
+		    object ? object->name_replace() : "nothing");
+		kt_log_callers();
+		abstract->m_bALifeControl = false;
+		if (alife_query)
+			server().entity_Destroy(abstract);
+		return;
+	}
 
 	if (!object->children.empty())
 	{
