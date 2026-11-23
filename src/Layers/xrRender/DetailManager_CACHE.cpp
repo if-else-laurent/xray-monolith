@@ -245,6 +245,12 @@ int CDetailManager::kt_slot_piece()
 	return kt_query_piece;
 }
 
+// kt: does the slot QueryDB gave last on this thread take its range of heights from the ground laid anew
+bool CDetailManager::kt_slot_land()
+{
+	return kt_query_land;
+}
+
 // kt: may grass be seated on this triangle of the slot QueryDB gave last. Where the slot's range of
 // heights is the new ground's (-1..+2 m around it), not the level's own narrow one, the trunk of a
 // level's tree inside that range was a seat: grass hung on trunks up to 2.7 m at Marsh's seam
