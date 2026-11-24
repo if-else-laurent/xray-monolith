@@ -897,7 +897,10 @@ void CUIMiniMap::kt_draw_pictures(float pt_radius, const Fvector2& center, float
 				n = kt_clip(b, n, a, true, 1.f, true);
 				if (n < 3)
 					continue;
-				if (!own && !p.loaded)
+				// made for the location's own too, though it is drawn through the static item: when the location
+				// changes, the old one becomes a neighbour and its texture is already loaded - made then, it cost the
+				// frame of the change 55 ms (Garbage -> Cordon, world_test minimap 24.11 on 24a37e75)
+				if (!p.loaded)
 				{
 					p.shader->create(UIRender->UpdateShaderName(p.texture.c_str(), "hud\\default"), p.texture.c_str());
 					p.loaded = true;
