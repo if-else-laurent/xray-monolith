@@ -573,6 +573,9 @@ void CMapLocation::UpdateSpotPointer(CUICustomMap* map, CMapSpotPointer* sp)
 		Fvector2 tt = map->ConvertLocalToReal(m_position_on_map, map->BoundRect());
 		Fvector ttt;
 		ttt.set(tt.x, 0.0f, tt.y);
+		// seamless world (kt, #580): the map is in its level's coordinates, the actor in the world's - off Cordon the
+		// distance had the seam's shift in it and the pointer was always the palest; zero without the world
+		ttt.add(Level().kt_level_offset(*map->MapName()));
 
 		if (IsGameTypeSingle())
 		{
