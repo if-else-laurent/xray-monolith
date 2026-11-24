@@ -869,11 +869,11 @@ void CUIMiniMap::kt_draw_pictures(float pt_radius, const Fvector2& center, float
 		const float radius = pt_radius / zoom;
 		const float step = PI_MUL_2 / segments;
 		const u32 color = m_UIStaticItem.GetTextureColor();
-		for (int pass = 0; pass < 2; ++pass)
-			for (KtPicture& p : m_kt_pictures)
+		// one fixed world order, the location not special: the circle does not change when the location does
+		// (Cordon and Marsh overlap opaquely; "own on top" changed ~15% of the circle at their joint)
+		for (KtPicture& p : m_kt_pictures)
 			{
-				if ((p.name == MapName()) != (pass == 1))
-					continue;
+				const bool own = p.name == MapName();
 				const Frect& r = p.world;
 				if (m_kt_actor.x + radius < r.x1 || m_kt_actor.x - radius > r.x2 || m_kt_actor.y + radius < r.y1 ||
 					m_kt_actor.y - radius > r.y2)
@@ -900,7 +900,7 @@ void CUIMiniMap::kt_draw_pictures(float pt_radius, const Fvector2& center, float
 					p.loaded = true;
 				}
 				// the location's own through its static item: its sector and underground textures stay its own
-				UIRender->SetShader(pass == 1 ? *m_UIStaticItem.GetShader() : *p.shader);
+				UIRender->SetShader(own ? *m_UIStaticItem.GetShader() : *p.shader);
 				UIRender->StartPrimitive((n - 2) * 3, IUIRender::ptTriList, UI().m_currentPointType);
 				for (u32 i = 0; i + 2 < n; ++i)
 				{
