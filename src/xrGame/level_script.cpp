@@ -551,6 +551,17 @@ LPCSTR kt_minimap()
 	return s.c_str();
 }
 
+// The minimap's pictures (#583): "count name ..." - the pictures of the world the circle showed in the last frame
+// (CUIMiniMap::kt_draw_pictures), in the world's order; empty without the world, under the ground or without the HUD.
+LPCSTR kt_minimap_pictures()
+{
+	static shared_str s;
+	if (!CurrentGameUI() || !CurrentGameUI()->UIMainIngameWnd || !CurrentGameUI()->UIMainIngameWnd->UIZoneMap)
+		return "";
+	s = CurrentGameUI()->UIMainIngameWnd->UIZoneMap->kt_pictures_probe();
+	return s.c_str();
+}
+
 void prefetch_sound(LPCSTR name)
 {
 	Level().PrefetchSound(name);
@@ -2555,6 +2566,7 @@ void CLevel::script_register(lua_State* L)
 			def("kt_in_world", kt_in_world),
 			def("kt_location_depth", kt_location_depth),
 			def("kt_minimap", kt_minimap),
+			def("kt_minimap_pictures", kt_minimap_pictures),
 			def("prefetch_sound", prefetch_sound),
 
 			def("client_spawn_manager", get_client_spawn_manager),

@@ -170,7 +170,29 @@ public:
 	//position and heading for drawing pointer to src pos
 	virtual bool NeedShowPointer(Frect r);
 	virtual bool IsRectVisible(Frect r);
+
+	// seamless world (kt, #583): the circle shows every picture of the world it meets, not only the one of the
+	// actor's location - the levels' own (their level.ltx [level_map], moved by kt_level_offset) and ours
+	// ([kt_minimap_pictures] of game.ltx), in one fixed world order. Off without the world and under the ground.
+	void kt_world(const Fvector& actor_world, bool on);
+	shared_str kt_pictures_probe() const; // "count name ..." of the pictures the circle showed, empty when off
 protected:
 	virtual void UpdateSpots();
 	virtual void Init_internal(const shared_str& name, CInifile& pLtx, const shared_str& sect_name, LPCSTR sh_name);
+
+	struct KtPicture
+	{
+		shared_str name;
+		shared_str texture;
+		Frect world; // x1 z1 x2 z2 of the world it covers, z up (the picture's top is the north)
+		ui_shader shader;
+		bool loaded;
+	};
+	xr_vector<KtPicture> m_kt_pictures;
+	bool m_kt_read = false;
+	bool m_kt_on = false;
+	Fvector2 m_kt_actor; // x z of the world, set with m_kt_on (kt_world)
+	shared_str m_kt_drawn; // "count name name ..." of the last frame, for level.kt_minimap_pictures()
+	void kt_read_pictures();
+	void kt_draw_pictures(float pt_radius, const Fvector2& center, float angle, float kx, const Fvector2& scale);
 };

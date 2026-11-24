@@ -659,6 +659,17 @@ void CUIMiniMap::Draw()
 		return;
 	}
 
+	// seamless world (kt, #583): every picture of the world the circle meets, cut to the circle
+	if (m_kt_on && g_kt_chunk.active)
+	{
+		Fvector2 kt_center;
+		WorkingArea().getcenter(kt_center);
+		kt_draw_pictures(WorkingArea().width() / 2.0f, kt_center, GetHeading(), UI().get_current_kx(),
+		                 Fvector2().set(float(Device.dwWidth) / UI_BASE_WIDTH, float(Device.dwHeight) / UI_BASE_HEIGHT));
+		CUIWindow::Draw();
+		return;
+	}
+
 	// seamless world (kt): the actor is off this map's picture (SetActivePoint) - no picture, only spots
 	const Fvector2 kt_pivot = m_UIStaticItem.GetHeadingPivot();
 	if (kt_pivot.x < 0.f || kt_pivot.y < 0.f || kt_pivot.x > GetWidth() || kt_pivot.y > GetHeight())
@@ -726,6 +737,195 @@ void CUIMiniMap::Draw()
 
 	//------------
 	CUIWindow::Draw(); //draw childs
+}
+
+shared_str CUIMiniMap::kt_pictures_probe() const
+{
+	return m_kt_on && g_kt_chunk.active ? m_kt_drawn : shared_str("");
+}
+
+void CUIMiniMap::kt_world(const Fvector& actor_world, bool on)
+{
+	m_kt_actor.set(actor_world.x, actor_world.z);
+	m_kt_on = on;
+}
+
+// The pictures of the world, read once a game: the levels of the world (the base and the attached ones) with
+// their level.ltx [level_map] texture and bound_rect, moved by their offset; then [kt_minimap_pictures] of
+// game.ltx - "name = texture, x0, z0, x1, z1" in the world's coordinates - pictures of our own land, which no
+// level's picture covers (the tunnel between Cordon and Darkscape). A texture is loaded when the circle first meets it.
+void CUIMiniMap::kt_read_pictures()
+{
+	m_kt_read = true;
+	m_kt_pictures.clear();
+	xr_vector<shared_str> levels;
+	levels.push_back(g_pGameLevel->name());
+	for (u32 i = 0; i < g_kt_chunk.pieces.size(); ++i)
+		levels.push_back(shared_str(g_kt_chunk.pieces[i].name));
+	for (const shared_str& level : levels)
+	{
+		CInifile* ini = NULL;
+		if (level == g_pGameLevel->name())
+			ini = g_pGameLevel->pLevel;
+		else
+		{
+			string_path fname, path;
+			strconcat(sizeof(fname), fname, level.c_str(), "\\level.ltx");
+			FS.update_path(path, "$game_levels$", fname);
+			ini = xr_new<CInifile>(path);
+		}
+		if (ini->section_exist("level_map") && ini->line_exist("level_map", "texture") && ini->line_exist("level_map", "bound_rect"))
+		{
+			KtPicture p;
+			p.name = level;
+			p.texture = ini->r_string("level_map", "texture");
+			const Fvector4 b = ini->r_fvector4("level_map", "bound_rect");
+			const Fvector off = Level().kt_level_offset(level.c_str());
+			p.world.set(b.x + off.x, b.y + off.z, b.z + off.x, b.w + off.z);
+			p.loaded = false;
+			if (p.world.width() > 0.f && p.world.height() > 0.f)
+				m_kt_pictures.push_back(p);
+			else
+				Msg("! kt minimap: %s [level_map] bound_rect has no area", level.c_str());
+		}
+		if (ini != g_pGameLevel->pLevel)
+			xr_delete(ini);
+	}
+	if (!pGameIni->section_exist("kt_minimap_pictures"))
+		return;
+	CInifile::Sect& section = pGameIni->r_section("kt_minimap_pictures");
+	for (const auto& item : section.Data)
+	{
+		LPCSTR value = item.second.c_str();
+		string_path texture;
+		string64 number;
+		if (_GetItemCount(value) != 5)
+		{
+			Msg("! [kt_minimap_pictures] %s: a texture and four numbers wanted", item.first.c_str());
+			continue;
+		}
+		_GetItem(value, 0, texture);
+		const float x0 = (float)atof(_GetItem(value, 1, number)), z0 = (float)atof(_GetItem(value, 2, number));
+		const float x1 = (float)atof(_GetItem(value, 3, number)), z1 = (float)atof(_GetItem(value, 4, number));
+		if (x1 <= x0 || z1 <= z0)
+		{
+			Msg("! [kt_minimap_pictures] %s: a texture and four numbers wanted", item.first.c_str());
+			continue;
+		}
+		KtPicture p;
+		p.name = item.first;
+		p.texture = texture;
+		p.world.set(x0, z0, x1, z1);
+		p.loaded = false;
+		m_kt_pictures.push_back(p);
+	}
+}
+
+namespace
+{
+struct KtVertex
+{
+	Fvector2 pt, uv;
+};
+
+// One side of the picture (u or v at limit) cuts the polygon; the points keep their place and the picture's point
+// together (Sutherland-Hodgman). The picture beyond 0..1 is not drawn: no texture's addressing is relied on.
+u32 kt_clip(const KtVertex* in, u32 n, KtVertex* out, bool v_axis, float limit, bool below)
+{
+	u32 m = 0;
+	for (u32 i = 0; i < n; ++i)
+	{
+		const KtVertex& a = in[i];
+		const KtVertex& b = in[(i + 1) % n];
+		const float ca = (v_axis ? a.uv.y : a.uv.x) - limit;
+		const float cb = (v_axis ? b.uv.y : b.uv.x) - limit;
+		const bool ina = below ? ca <= 0.f : ca >= 0.f;
+		const bool inb = below ? cb <= 0.f : cb >= 0.f;
+		if (ina)
+			out[m++] = a;
+		if (ina != inb)
+		{
+			const float t = ca / (ca - cb);
+			out[m].pt.set(a.pt.x + (b.pt.x - a.pt.x) * t, a.pt.y + (b.pt.y - a.pt.y) * t);
+			out[m].uv.set(a.uv.x + (b.uv.x - a.uv.x) * t, a.uv.y + (b.uv.y - a.uv.y) * t);
+			++m;
+		}
+	}
+	return m;
+}
+}
+
+// The circle of radius pt_radius (the window's pixels) round the actor: for each picture its rect meets, the
+// polygon "circle and the picture" in that picture's coordinates, drawn as a fan in the world's fixed order (the
+// location not special). The metres of the circle are those of the location's map (its zoom).
+void CUIMiniMap::kt_draw_pictures(float pt_radius, const Fvector2& center, float angle, float kx, const Fvector2& scale)
+{
+	if (!m_kt_read)
+		kt_read_pictures();
+	const float zoom = BoundRect().width() > 0.f ? GetWidth() / BoundRect().width() : 0.f;
+	string512 drawn;
+	u32 count = 0;
+	drawn[0] = 0;
+	if (zoom > 0.f)
+	{
+		const u32 segments = 20;
+		const float radius = pt_radius / zoom;
+		const float step = PI_MUL_2 / segments;
+		const u32 color = m_UIStaticItem.GetTextureColor();
+		// one fixed world order, the location not special: the circle does not change when the location does
+		// (Cordon and Marsh overlap opaquely; "own on top" changed ~15% of the circle at their joint)
+		for (KtPicture& p : m_kt_pictures)
+			{
+				const bool own = p.name == MapName();
+				const Frect& r = p.world;
+				if (m_kt_actor.x + radius < r.x1 || m_kt_actor.x - radius > r.x2 || m_kt_actor.y + radius < r.y1 ||
+					m_kt_actor.y - radius > r.y2)
+					continue;
+				KtVertex a[32], b[32];
+				const float cu = (m_kt_actor.x - r.x1) / r.width(), cv = (r.y2 - m_kt_actor.y) / r.height();
+				for (u32 i = 0; i < segments; ++i)
+				{
+					a[i].pt.set(pt_radius * _cos(step * i + angle) * kx, -pt_radius * _sin(step * i + angle));
+					a[i].pt.add(center);
+					a[i].pt.x *= scale.x;
+					a[i].pt.y *= scale.y;
+					a[i].uv.set(cu + radius * _cos(step * i) / r.width(), cv - radius * _sin(step * i) / r.height());
+				}
+				u32 n = kt_clip(a, segments, b, false, 0.f, false);
+				n = kt_clip(b, n, a, false, 1.f, true);
+				n = kt_clip(a, n, b, true, 0.f, false);
+				n = kt_clip(b, n, a, true, 1.f, true);
+				if (n < 3)
+					continue;
+				// made for the location's own too, though it is drawn through the static item: when the location
+				// changes, the old one becomes a neighbour and its texture is already loaded - made then, it cost the
+				// frame of the change 55 ms (Garbage -> Cordon, world_test minimap 24.11 on 24a37e75)
+				if (!p.loaded)
+				{
+					p.shader->create(UIRender->UpdateShaderName(p.texture.c_str(), "hud\\default"), p.texture.c_str());
+					p.loaded = true;
+				}
+				// the location's own through its static item: its sector and underground textures stay its own
+				UIRender->SetShader(own ? *m_UIStaticItem.GetShader() : *p.shader);
+				UIRender->StartPrimitive((n - 2) * 3, IUIRender::ptTriList, UI().m_currentPointType);
+				for (u32 i = 0; i + 2 < n; ++i)
+				{
+					UIRender->PushPoint(a[0].pt.x, a[0].pt.y, 0, color, a[0].uv.x, a[0].uv.y);
+					UIRender->PushPoint(a[i + 2].pt.x, a[i + 2].pt.y, 0, color, a[i + 2].uv.x, a[i + 2].uv.y);
+					UIRender->PushPoint(a[i + 1].pt.x, a[i + 1].pt.y, 0, color, a[i + 1].uv.x, a[i + 1].uv.y);
+				}
+				UIRender->FlushPrimitive();
+				++count;
+				if (xr_strlen(drawn) + p.name.size() + 2 < sizeof(drawn))
+				{
+					xr_strcat(drawn, " ");
+					xr_strcat(drawn, p.name.c_str());
+				}
+			}
+	}
+	string512 s;
+	xr_sprintf(s, "%u%s", count, drawn);
+	m_kt_drawn = s;
 }
 
 bool CUIMiniMap::GetPointerTo(const Fvector2& src, float item_radius, Fvector2& pos, float& heading)

@@ -42,6 +42,7 @@ public:
 	void SetupCurrentMap();
 	shared_str m_kt_location; // seamless world (kt): the level whose map is shown
 	shared_str kt_probe(); // seamless world (kt): where the map puts the actor, see the .cpp
+	shared_str kt_pictures_probe(); // seamless world (kt, #583): the pictures the circle showed, CUIMiniMap
 	bool m_kt_under; // seamless world (kt): the underground picture of the map is shown, see the .cpp
 	void OnSectorChanged(int sector);
 	void Counter_ResetClrAnimation();
