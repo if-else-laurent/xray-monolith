@@ -173,7 +173,7 @@ public:
 
 	// seamless world (kt, #583): the circle shows every picture of the world it meets, not only the one of the
 	// actor's location - the levels' own (their level.ltx [level_map], moved by kt_level_offset) and ours
-	// ([kt_minimap_pictures] of game.ltx), the location's on top. Off without the world and under the ground.
+	// ([kt_minimap_pictures] of game.ltx), in one fixed world order. Off without the world and under the ground.
 	void kt_world(const Fvector& actor_world, bool on);
 	shared_str kt_pictures_probe() const; // "count name ..." of the pictures the circle showed, empty when off
 protected:

@@ -783,7 +783,10 @@ void CUIMiniMap::kt_read_pictures()
 			const Fvector off = Level().kt_level_offset(level.c_str());
 			p.world.set(b.x + off.x, b.y + off.z, b.z + off.x, b.w + off.z);
 			p.loaded = false;
-			m_kt_pictures.push_back(p);
+			if (p.world.width() > 0.f && p.world.height() > 0.f)
+				m_kt_pictures.push_back(p);
+			else
+				Msg("! kt minimap: %s [level_map] bound_rect has no area", level.c_str());
 		}
 		if (ini != g_pGameLevel->pLevel)
 			xr_delete(ini);
@@ -853,8 +856,8 @@ u32 kt_clip(const KtVertex* in, u32 n, KtVertex* out, bool v_axis, float limit, 
 }
 
 // The circle of radius pt_radius (the window's pixels) round the actor: for each picture its rect meets, the
-// polygon "circle and the picture" in that picture's coordinates, drawn as a fan - the other pictures first, the
-// location's own last, on top. The metres of the circle are those of the location's map (its zoom).
+// polygon "circle and the picture" in that picture's coordinates, drawn as a fan in the world's fixed order (the
+// location not special). The metres of the circle are those of the location's map (its zoom).
 void CUIMiniMap::kt_draw_pictures(float pt_radius, const Fvector2& center, float angle, float kx, const Fvector2& scale)
 {
 	if (!m_kt_read)
@@ -894,7 +897,7 @@ void CUIMiniMap::kt_draw_pictures(float pt_radius, const Fvector2& center, float
 				n = kt_clip(b, n, a, true, 1.f, true);
 				if (n < 3)
 					continue;
-				if (!p.loaded)
+				if (!own && !p.loaded)
 				{
 					p.shader->create(UIRender->UpdateShaderName(p.texture.c_str(), "hud\\default"), p.texture.c_str());
 					p.loaded = true;

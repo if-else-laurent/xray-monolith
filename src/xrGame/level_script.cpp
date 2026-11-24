@@ -552,7 +552,7 @@ LPCSTR kt_minimap()
 }
 
 // The minimap's pictures (#583): "count name ..." - the pictures of the world the circle showed in the last frame
-// (CUIMiniMap::kt_draw_pictures), the location's last; empty without the world, under the ground or without the HUD.
+// (CUIMiniMap::kt_draw_pictures), in the world's order; empty without the world, under the ground or without the HUD.
 LPCSTR kt_minimap_pictures()
 {
 	static shared_str s;
