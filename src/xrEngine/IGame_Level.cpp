@@ -106,7 +106,7 @@ void KtChunk::drop_load()
 		{
 			if (R->elapsed() < 4) { good = false; break; }
 			const u32 n = R->r_u32();
-			if (u32(R->elapsed()) < n * 12) { good = false; break; }
+			if (n > u32(R->elapsed()) / 12) { good = false; break; }
 			D.listed[k] = n;
 			D.keys[k].reserve(n);
 			for (u32 i = 0; i < n; i++)
@@ -178,8 +178,13 @@ bool KtChunk::drop_box(u32 piece, u32 kind, Fbox& world) const
 	return true;
 }
 
+static xrCriticalSection kt_drop_report_lock;
+
 void KtChunk::drop_report()
 {
+	// called from the streaming thread, the collision worker and the main thread: one at a time, so
+	// that a line with fewer found is never the last of a piece
+	xrCriticalSectionGuard guard(kt_drop_report_lock);
 	for (u32 piece = 0; piece < drops.size(); piece++)
 	{
 		KtDrop& D = drops[piece];
