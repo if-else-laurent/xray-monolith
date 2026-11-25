@@ -92,6 +92,9 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 		if (g_kt_chunk.loading) xform.c.add(g_kt_chunk.offset); // seamless world experiment (kt)
 		if (g_kt_chunk.active)
 			kt_hidden = g_kt_chunk.foreign(g_kt_chunk.reading(), xform.c.x, xform.c.z) && !g_kt_chunk.replanted(g_kt_chunk.reading(), xform.c.x, xform.c.z);
+		// -kt_drop: a tree listed by its place goes whole (#638); its trunk's collision is in the list's own part
+		if (g_kt_chunk.active && g_kt_chunk.drop_on && g_kt_chunk.dropped_at(g_kt_chunk.reading(), KtDrop::tree, xform.c))
+			kt_hidden = kt_dropped = true;
 		if (g_kt_chunk.active)
 		{
 			// a tree on ground laid anew goes up or down with it

@@ -79,6 +79,30 @@ struct ENGINE_API KtThreadFlag
 	KtThreadFlag& operator=(bool on);
 };
 
+// -kt_drop (a flag): what of a piece goes, by its own list levels\<name>\level.kt_drop ("KTDR", version 1), written
+// by the build from a sketch's rules (#638): the middles of render triangles, the middles of collision triangles and
+// the places of tree instances (gone whole), in centimetres of the piece's own frame - before its offset. A triangle
+// goes when its middle's key, or one a centimetre off on any axis, is listed. Boxes and the mask could not cut out
+// a sketch drawn face by face; numbers of visuals would not survive a rebuild of our pieces.
+struct KtDrop
+{
+	enum { render, cform, tree, kinds };
+	xr_vector<u64> keys[kinds]; // sorted, each once
+	xr_vector<u8> found[kinds]; // by key: met while loading (a list met short is stale: the gate reads the log)
+	u32 listed[kinds]; // entries in the file
+	u32 reported[kinds]; // found at the last line of the log
+	Fbox box[kinds]; // the own frame, metres, widened by the probes
+	bool any;
+	KtDrop() : any(false)
+	{
+		for (u32 k = 0; k < kinds; k++)
+		{
+			listed[k] = reported[k] = 0;
+			box[k].invalidate();
+		}
+	}
+};
+
 struct ENGINE_API KtChunk
 {
 	xr_vector<KtPiece> pieces;
@@ -367,7 +391,19 @@ struct ENGINE_API KtChunk
 		return strict && (foreign(piece, a.x, a.z) || foreign(piece, b.x, b.z) || foreign(piece, c.x, c.z));
 	}
 
-	KtChunk() : configured(false), active(false), online_per_frame(12), online_at_load(250.f), ahead_budget(4.f), spawn_budget(8.f), busy_time(-1.f), icon(true), held(false), current(0), fake_material(u32(-1)), static_radius(0), stream_in(0), stream_out(0), reach_in(0), reach_out(0), location_depth(60.f), location_wait(20.f), sight_in(0), sight_out(0), sight_x0(0), sight_z0(0), sight_cell(1), sight_nx(0), sight_nz(0), sight_pieces(0), base_loaded(true), base_wanted(true), base_manual(false), base_has_walk(false), mask_x0(0), mask_z0(0), mask_cell(1), mask_nx(0), mask_nz(0), mask_pieces(0)
+	// -kt_drop: the lists by piece (0 the level, 1.. the chunks), empty where the piece has none
+	bool drop_on;
+	xr_vector<KtDrop> drops;
+	void drop_load();
+	// a triangle of the piece (world coordinates) or a tree's place is listed to go
+	bool dropped(u32 piece, u32 kind, const Fvector& a, const Fvector& b, const Fvector& c);
+	bool dropped_at(u32 piece, u32 kind, const Fvector& p);
+	// the box of a piece's list in the world: false when the piece has no such list
+	bool drop_box(u32 piece, u32 kind, Fbox& world) const;
+	// a line of the log for every list whose count of found entries changed since its last line
+	void drop_report();
+
+	KtChunk() : configured(false), active(false), online_per_frame(12), online_at_load(250.f), ahead_budget(4.f), spawn_budget(8.f), busy_time(-1.f), icon(true), held(false), current(0), fake_material(u32(-1)), static_radius(0), stream_in(0), stream_out(0), reach_in(0), reach_out(0), location_depth(60.f), location_wait(20.f), sight_in(0), sight_out(0), sight_x0(0), sight_z0(0), sight_cell(1), sight_nx(0), sight_nz(0), sight_pieces(0), base_loaded(true), base_wanted(true), base_manual(false), base_has_walk(false), mask_x0(0), mask_z0(0), mask_cell(1), mask_nx(0), mask_nz(0), mask_pieces(0), drop_on(false)
 	{
 		name[0] = 0;
 		base[0] = 0;

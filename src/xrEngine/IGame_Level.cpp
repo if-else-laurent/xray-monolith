@@ -62,6 +62,143 @@ ENGINE_API bool kt_chunk_wanted()
 	return 0 != strstr(level, wanted);
 }
 
+// -kt_drop (#638): the keys of a list are three centimetre numbers in 21 bits each (+-10 km)
+static const int kt_drop_reach = 1 << 20;
+static u64 kt_drop_key(int x, int y, int z)
+{
+	return (u64(u32(x + kt_drop_reach) & 0x1fffff) << 42) | (u64(u32(y + kt_drop_reach) & 0x1fffff) << 21) | u64(u32(z + kt_drop_reach) & 0x1fffff);
+}
+
+static Fvector kt_drop_offset(u32 piece)
+{
+	Fvector o;
+	o.set(0, 0, 0);
+	if (piece > 0 && piece - 1 < g_kt_chunk.pieces.size()) o = g_kt_chunk.pieces[piece - 1].offset;
+	return o;
+}
+
+static LPCSTR kt_drop_name(u32 piece)
+{
+	if (piece == 0) return g_kt_chunk.base[0] ? g_kt_chunk.base : "the level";
+	return piece - 1 < g_kt_chunk.pieces.size() ? g_kt_chunk.pieces[piece - 1].name : "?";
+}
+
+void KtChunk::drop_load()
+{
+	drops.clear();
+	drops.resize(pieces.size() + 1);
+	u32 lists = 0;
+	for (u32 piece = 0; piece < drops.size(); piece++)
+	{
+		string_path file;
+		if (piece == 0)
+		{
+			if (!base[0]) continue; // the level the pieces stand by is named by -kt_chunk_base
+			FS.update_path(file, "$game_levels$", base);
+		}
+		else FS.update_path(file, "$game_levels$", pieces[piece - 1].name);
+		xr_strcat(file, "\\level.kt_drop");
+		if (!FS.exist(file)) continue;
+		IReader* R = FS.r_open(file);
+		KtDrop& D = drops[piece];
+		bool good = R && R->length() >= 8 && R->r_u32() == 0x5244544b && R->r_u32() == 1; // "KTDR", version 1
+		for (u32 k = 0; good && k < KtDrop::kinds; k++)
+		{
+			if (R->elapsed() < 4) { good = false; break; }
+			const u32 n = R->r_u32();
+			if (u32(R->elapsed()) < n * 12) { good = false; break; }
+			D.listed[k] = n;
+			D.keys[k].reserve(n);
+			for (u32 i = 0; i < n; i++)
+			{
+				int v[3];
+				R->r(v, sizeof(v));
+				if (_abs(v[0]) >= kt_drop_reach - 1 || _abs(v[1]) >= kt_drop_reach - 1 || _abs(v[2]) >= kt_drop_reach - 1) continue;
+				D.keys[k].push_back(kt_drop_key(v[0], v[1], v[2]));
+				Fvector p;
+				p.set(v[0] * .01f, v[1] * .01f, v[2] * .01f);
+				D.box[k].modify(p);
+			}
+			std::sort(D.keys[k].begin(), D.keys[k].end());
+			D.keys[k].erase(std::unique(D.keys[k].begin(), D.keys[k].end()), D.keys[k].end());
+			D.found[k].assign(D.keys[k].size(), 0);
+			if (!D.keys[k].empty()) D.box[k].grow(.03f);
+		}
+		if (R) FS.r_close(R);
+		if (!good)
+		{
+			drops[piece] = KtDrop();
+			Msg("! [kt drop] cannot read %s (expected \"KTDR\", version 1, three lists)", file);
+			continue;
+		}
+		D.any = !D.keys[KtDrop::render].empty() || !D.keys[KtDrop::cform].empty() || !D.keys[KtDrop::tree].empty();
+		if (D.any) lists++;
+		Msg("* [kt drop] %s: listed render %u, cform %u, tree %u", kt_drop_name(piece), D.listed[KtDrop::render], D.listed[KtDrop::cform], D.listed[KtDrop::tree]);
+	}
+	Msg("* [kt drop] %u lists of what goes", lists);
+}
+
+bool KtChunk::dropped_at(u32 piece, u32 kind, const Fvector& world)
+{
+	// the lists are for the world: a level played without it (not the base) keeps all it has
+	if (!active || piece >= drops.size() || !drops[piece].any) return false;
+	KtDrop& D = drops[piece];
+	const xr_vector<u64>& keys = D.keys[kind];
+	if (keys.empty()) return false;
+	Fvector p;
+	p.sub(world, kt_drop_offset(piece));
+	if (!D.box[kind].contains(p)) return false;
+	const int x = iFloor(p.x * 100.f), y = iFloor(p.y * 100.f), z = iFloor(p.z * 100.f);
+	bool any = false;
+	for (int dx = -1; dx <= 1; dx++)
+		for (int dy = -1; dy <= 1; dy++)
+			for (int dz = -1; dz <= 1; dz++)
+			{
+				xr_vector<u64>::const_iterator it = std::lower_bound(keys.begin(), keys.end(), kt_drop_key(x + dx, y + dy, z + dz));
+				if (it == keys.end() || *it != kt_drop_key(x + dx, y + dy, z + dz)) continue;
+				D.found[kind][u32(it - keys.begin())] = 1;
+				any = true;
+			}
+	return any;
+}
+
+bool KtChunk::dropped(u32 piece, u32 kind, const Fvector& a, const Fvector& b, const Fvector& c)
+{
+	if (piece >= drops.size() || !drops[piece].any) return false;
+	Fvector m;
+	m.set((a.x + b.x + c.x) / 3.f, (a.y + b.y + c.y) / 3.f, (a.z + b.z + c.z) / 3.f);
+	return dropped_at(piece, kind, m);
+}
+
+bool KtChunk::drop_box(u32 piece, u32 kind, Fbox& world) const
+{
+	if (!active || piece >= drops.size() || drops[piece].keys[kind].empty()) return false;
+	world = drops[piece].box[kind];
+	world.offset(kt_drop_offset(piece));
+	return true;
+}
+
+void KtChunk::drop_report()
+{
+	for (u32 piece = 0; piece < drops.size(); piece++)
+	{
+		KtDrop& D = drops[piece];
+		if (!D.any) continue;
+		u32 found[KtDrop::kinds];
+		bool changed = false;
+		for (u32 k = 0; k < KtDrop::kinds; k++)
+		{
+			found[k] = 0;
+			for (u32 i = 0; i < D.found[k].size(); i++) found[k] += D.found[k][i];
+			if (found[k] != D.reported[k]) changed = true;
+			D.reported[k] = found[k];
+		}
+		if (changed)
+			Msg("* [kt drop] %s: render %u/%u, cform %u/%u, tree %u/%u found", kt_drop_name(piece), found[KtDrop::render], u32(D.keys[KtDrop::render].size()),
+			    found[KtDrop::cform], u32(D.keys[KtDrop::cform].size()), found[KtDrop::tree], u32(D.keys[KtDrop::tree].size()));
+	}
+}
+
 static void kt_chunk_setup()
 {
 	g_kt_chunk = KtChunk();
@@ -352,6 +489,14 @@ static void kt_chunk_setup()
 		if (g_kt_chunk.mask.empty()) Msg("! [kt chunk] cannot read the mask %s", file);
 		if (R) FS.r_close(R);
 	}
+	// -kt_drop: every piece's own list of what goes, if it has one (#638)
+	for (LPCSTR k = strstr(params, "-kt_drop"); k; k = strstr(k + 1, "-kt_drop"))
+		if (k[8] == ' ' || k[8] == 0)
+		{
+			g_kt_chunk.drop_on = true;
+			g_kt_chunk.drop_load();
+			break;
+		}
 	if (LPCSTR k = strstr(params, "-kt_land "))
 	{
 		string_path name = "", file;
@@ -473,11 +618,13 @@ xrCriticalSection lloadcs;
 // Seamless world experiment (kt): what the collision loader asks for every triangle and when done.
 static void kt_cform_built(Fvector* V, int Vcnt, CDB::TRI* T, int Tcnt, void* params)
 {
+	if (g_kt_chunk.drop_on) g_kt_chunk.drop_report();
 	g_pGameLevel->Load_GameSpecific_CFORM(T, Tcnt);
 }
 
 static bool kt_cform_cut(u32 piece, u32 material, const Fvector& a, const Fvector& b, const Fvector& c)
 {
+	if (g_kt_chunk.drop_on && g_kt_chunk.dropped(piece, KtDrop::cform, a, b, c)) return true;
 	if (g_kt_chunk.opened(material, a, b, c)) return true;
 	// a big triangle is far scenery or a screen: it must not hang over the neighbour
 	const float big = 12.f * 12.f;

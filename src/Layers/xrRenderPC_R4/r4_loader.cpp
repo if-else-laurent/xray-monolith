@@ -98,6 +98,7 @@ void CRender::level_Load(IReader* fs)
 		chunk = fs->open_chunk(fsL_VISUALS);
 		LoadVisuals(chunk);
 		chunk->close();
+		if (g_kt_chunk.drop_on) g_kt_chunk.drop_report(); // the level's trees are counted now (#638)
 
 		// Details
 		//		g_pGamePersistent->LoadTitle("st_loading_details");
@@ -408,7 +409,9 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
 					const Fvector& a = *(const Fvector*)(K.data + (R.vbase + idx[t]) * K.stride + K.position);
 					const Fvector& b = *(const Fvector*)(K.data + (R.vbase + idx[t + 1]) * K.stride + K.position);
 					const Fvector& c = *(const Fvector*)(K.data + (R.vbase + idx[t + 2]) * K.stride + K.position);
-					if (!g_kt_chunk.cut(g_kt_chunk.reading(), a, b, c, R.strict == 1, R.strict == 2)) continue;
+					// -kt_drop: listed by its middle (#638); the fast buffers' copy of it has the same corners
+					if (!g_kt_chunk.cut(g_kt_chunk.reading(), a, b, c, R.strict == 1, R.strict == 2) &&
+						!(g_kt_chunk.drop_on && g_kt_chunk.dropped(g_kt_chunk.reading(), KtDrop::render, a, b, c))) continue;
 					idx[t + 1] = idx[t + 2] = idx[t];
 					dropped++;
 				}
@@ -425,6 +428,7 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
 	}
 	for (u32 n = 0; n < kt_kept.size(); n++) xr_free(kt_kept[n].data);
 	kt_kept.clear();
+	if (g_kt_chunk.drop_on) g_kt_chunk.drop_report();
 	if (kt_cut_total) Msg("* [kt chunk] cut: %u triangles are not drawn (%s buffers); visuals left without a triangle so far: %u", kt_cut_total, _alternative ? "fast" : "main", u32(all_cut.size()));
 	kt_cut_total = 0;
 }
@@ -476,7 +480,10 @@ void CRender::kt_CutScan(IReader* fs)
 	kt_staged* staged = kt_staging() ? kt_stage_into : nullptr;
 	(staged ? staged->all_cut : kt_all_cut).clear();
 	const bool masked = g_kt_chunk.reading() < g_kt_chunk.mask_pieces && !g_kt_chunk.mask.empty();
-	if ((g_kt_chunk.cuts.empty() && !masked) || !fs) return;
+	// -kt_drop: the box of the piece's list of render triangles in the world (#638)
+	Fbox drop_box;
+	const bool dropping = g_kt_chunk.drop_on && g_kt_chunk.drop_box(g_kt_chunk.reading(), KtDrop::render, drop_box);
+	if ((g_kt_chunk.cuts.empty() && !masked && !dropping) || !fs) return;
 	IReader* V = 0;
 	for (u32 index = 0; (V = fs->open_chunk(index)) != 0; index++)
 	{
@@ -500,6 +507,7 @@ void CRender::kt_CutScan(IReader* fs)
 			bool touched = masked && !tree;
 			for (u32 c = 0; c < g_kt_chunk.cuts.size() && !tree; c++)
 				if (box.intersect(g_kt_chunk.cuts[c])) touched = true;
+			if (dropping && !tree && box.intersect(drop_box)) touched = true;
 			if (touched)
 			{
 				kt_cut_range R;
@@ -789,6 +797,7 @@ void CRender::kt_chunk_end(kt_ahead_state& A)
 			kt_ahead.erase(kt_ahead.begin() + i);
 			break;
 		}
+	if (g_kt_chunk.drop_on) g_kt_chunk.drop_report(); // the piece's trees are counted now (#638)
 	kt_ahead_state* gone = &A;
 	xr_delete(gone);
 }
