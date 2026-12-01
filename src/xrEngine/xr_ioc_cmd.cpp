@@ -427,7 +427,7 @@ public:
 };
 
 // kt (#685): kt_mark <text> - a mark in the frame journal at this frame: the player binds it to a key
-// (bind_console kt_mark user kF9) and presses it when the game stutters; scripts call it for their events
+// (bind_console kt_mark user kF6) and presses it when the game stutters; scripts call it for their events
 class CCC_KtMark : public IConsole_Command
 {
 public:
