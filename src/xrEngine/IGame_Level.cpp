@@ -77,6 +77,26 @@ void kt_journal_open()
 	string64 name;
 	xr_sprintf(name, "kt_frames_%04u-%02u-%02u_%02u-%02u-%02u.csv", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
 	FS.update_path(kt_journal.path, "$logs$", name);
+	{
+		// ~30 MB an hour: only the newest journals stay (the name sorts by time), the new one makes the fifth
+		string_path mask;
+		FS.update_path(mask, "$logs$", "kt_frames_*.csv");
+		xr_vector<xr_string> old;
+		WIN32_FIND_DATA found;
+		HANDLE h = FindFirstFile(mask, &found);
+		if (h != INVALID_HANDLE_VALUE)
+		{
+			do old.push_back(found.cFileName); while (FindNextFile(h, &found));
+			FindClose(h);
+		}
+		std::sort(old.begin(), old.end());
+		for (size_t i = 0; i + 4 < old.size(); i++)
+		{
+			string_path gone;
+			FS.update_path(gone, "$logs$", old[i].c_str());
+			DeleteFile(gone);
+		}
+	}
 	kt_journal.file = fopen(kt_journal.path, "wb");
 	if (!kt_journal.file)
 	{
@@ -122,6 +142,19 @@ ENGINE_API double kt_journal_now()
 	LARGE_INTEGER now;
 	QueryPerformanceCounter(&now);
 	return double(now.QuadPart - kt_journal.start.QuadPart) * 1000.0 / double(kt_journal.freq.QuadPart);
+}
+
+ENGINE_API void kt_journal_note(LPCSTR text)
+{
+	xrCriticalSectionGuard guard(kt_journal.lock);
+	char* note = g_kt_frame.note;
+	const size_t used = xr_strlen(note);
+	if (used + 2 < sizeof(g_kt_frame.note))
+	{
+		if (used) note[used] = ' ';
+		strncpy_s(note + used + (used ? 1 : 0), sizeof(g_kt_frame.note) - used - (used ? 1 : 0), text, _TRUNCATE);
+	}
+	g_kt_frame.mark(KtFrameCost::m_note);
 }
 
 ENGINE_API void kt_journal_flush()
@@ -189,17 +222,19 @@ ENGINE_API void kt_journal_frame(float frame_ms, bool paused, bool menu, bool lo
 	line += b;
 	static const char* names[] = {"shot", "npc_shot", "flash", "save", "stream", "gc_cycle", "note", "hit"};
 	bool first = true;
+	const LONG marks = InterlockedExchange(&C.marks, 0); // a mark set between the read and reset() is not lost
 	for (int i = 0; i < 8; i++)
-		if (C.marks & (1 << i))
+		if (marks & (1 << i))
 		{
 			if (!first) line += '|';
 			line += names[i];
 			first = false;
 		}
 	line += ',';
+	xrCriticalSectionGuard guard(kt_journal.lock); // kt_mark writes the note under the same lock, from any thread
 	for (const char* c = C.note; *c; c++) line += (*c == ',' || *c == '\n' || *c == '\r') ? ' ' : *c;
+	C.note[0] = 0;
 	line += '\n';
-	xrCriticalSectionGuard guard(kt_journal.lock);
 	kt_journal.front += line;
 }
 
@@ -456,6 +491,13 @@ static void kt_chunk_setup()
 		g_kt_chunk.pieces.push_back(piece);
 		Msg("* [kt chunk] level %s is added at %.2f, %.2f, %.2f", piece.name, piece.offset.x, piece.offset.y, piece.offset.z);
 	}
+	// kt (#685): the frame journal is for every game, with the world or without: its key is read before the world's end
+	if (LPCSTR k = strstr(params, "-kt_frame_journal "))
+	{
+		int on = 1;
+		sscanf(k + 18, "%d", &on);
+		g_kt_frame.journal = on != 0;
+	}
 	if (g_kt_chunk.pieces.empty()) return;
 	g_kt_chunk.select(0);
 	g_kt_chunk.configured = true;
@@ -573,12 +615,6 @@ static void kt_chunk_setup()
 		}
 	}
 	g_kt_frame.log_ms = 50.f;
-	if (LPCSTR k = strstr(params, "-kt_frame_journal "))
-	{
-		int on = 1;
-		sscanf(k + 18, "%d", &on);
-		g_kt_frame.journal = on != 0;
-	}
 	if (LPCSTR k = strstr(params, "-kt_frame_log ")) sscanf(k + 14, "%f", &g_kt_frame.log_ms);
 	if (LPCSTR k = strstr(params, "-kt_spawn_budget ")) sscanf(k + 17, "%f", &g_kt_chunk.spawn_budget);
 	if (LPCSTR k = strstr(params, "-kt_ahead_budget ")) sscanf(k + 17, "%f", &g_kt_chunk.ahead_budget);

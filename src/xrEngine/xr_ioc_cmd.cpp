@@ -435,14 +435,7 @@ public:
 	virtual void Execute(LPCSTR args)
 	{
 		// cut to the note's size, never asserted: two marks in one frame are joined
-		LPCSTR text = args && args[0] ? args : "mark";
-		const size_t used = xr_strlen(g_kt_frame.note);
-		if (used + 2 < sizeof(g_kt_frame.note))
-		{
-			if (used) g_kt_frame.note[used] = ' ';
-			strncpy_s(g_kt_frame.note + used + (used ? 1 : 0), sizeof(g_kt_frame.note) - used - (used ? 1 : 0), text, _TRUNCATE);
-		}
-		g_kt_frame.mark(KtFrameCost::m_note);
+		kt_journal_note(args && args[0] ? args : "mark");
 	}
 };
 

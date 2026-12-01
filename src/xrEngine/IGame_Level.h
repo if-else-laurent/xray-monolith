@@ -458,12 +458,11 @@ struct ENGINE_API KtFrameCost
 		gt_gc_steps = 0;
 		present_ms = limit_ms = 0.f;
 		lights_shadowed = lights_plain = 0;
-		InterlockedExchange(&marks, 0);
-		note[0] = 0;
+		// marks and note are taken by the journal itself (kt_journal_frame), atomically and under its lock
 		worst_spawn_ms = 0.f;
 		worst_spawn[0] = 0;
 	}
-	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), perf_s(60.f), journal(true) { reset(); }
+	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), perf_s(60.f), journal(true) { note[0] = 0; reset(); }
 	float perf_s; // -kt_perf_log <s>: the [kt perf] line of all frames every so many seconds, 0 off
 	bool journal; // -kt_frame_journal 0 turns the journal of every frame off (#685)
 	// the stages are counted for the long-frame lines and for the journal: either keeps them on
@@ -478,6 +477,8 @@ ENGINE_API void kt_journal_frame(float frame_ms, bool paused, bool menu, bool lo
 ENGINE_API double kt_journal_now();
 // hand what is buffered to the disk now (the level goes away, the game ends)
 ENGINE_API void kt_journal_flush();
+// kt_mark <text>: a note at this frame, from any thread (under the journal's lock)
+ENGINE_API void kt_journal_note(LPCSTR text);
 
 // A part of the game thread's frame (KtFrameCost::GameStage); counts only off the main thread.
 struct KtGameScope
