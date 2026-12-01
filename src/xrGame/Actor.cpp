@@ -551,6 +551,7 @@ struct playing_pred
 
 void CActor::Hit(SHit* pHDS)
 {
+	g_kt_frame.mark(KtFrameCost::m_hit); // kt (#685): the frame journal
 	bool b_initiated = pHDS->aim_bullet; // physics strike by poltergeist
 
 	pHDS->aim_bullet = false;

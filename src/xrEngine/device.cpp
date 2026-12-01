@@ -167,7 +167,14 @@ void CRenderDevice::End(void)
 	// Present goes here, so call OA Frame end.
 	if (g_SASH.IsBenchmarkRunning())
 		g_SASH.DisplayFrame(Device.fTimeGlobal);
-	m_pRender->End();
+	{
+		// kt (#685): Present is inside; under DXMT it may wait for a drawable, and the time between two of them is
+		// closer to what the screen shows than the frame's start-to-start time
+		const double at = kt_journal_now();
+		m_pRender->End();
+		g_kt_frame.present_at_ms = kt_journal_now();
+		g_kt_frame.present_ms += float(g_kt_frame.present_at_ms - at);
+	}
 
 # ifdef INGAME_EDITOR
     if (load_finished && m_editor)
@@ -461,6 +468,7 @@ void CRenderDevice::on_idle()
 				started = false;
 			}
 		}
+		kt_journal_frame(frame_ms, Device.Paused() != FALSE, IsMainMenuActive(), !g_loading_events.empty());
 		g_kt_frame.reset();
 	}
 
@@ -616,12 +624,14 @@ void CRenderDevice::on_idle()
 			rr = refresh_rate;
 
 		time_span = std::chrono::duration_cast<std::chrono::duration<float>>(tcurrentf - tlastf);
+		const double kt_limit_from = kt_journal_now(); // kt (#685): the limiter's spin, part of no stage
 		while (time_span.count() < rr)
 		{
 			tcurrentf = std::chrono::high_resolution_clock::now();
 			time_span = std::chrono::duration_cast<std::chrono::duration<float>>(tcurrentf - tlastf);
 		}
 		tlastf = std::chrono::high_resolution_clock::now();
+		g_kt_frame.limit_ms += float(kt_journal_now() - kt_limit_from);
 	}
 #endif // ECO_RENDER END
 

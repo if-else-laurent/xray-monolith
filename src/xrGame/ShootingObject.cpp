@@ -192,6 +192,7 @@ void CShootingObject::LoadLights(LPCSTR section, LPCSTR prefix)
 
 void CShootingObject::Light_Start()
 {
+	g_kt_frame.mark(KtFrameCost::m_flash); // kt (#685): the muzzle's light, the frame journal
 	if (!light_render) Light_Create();
 
 	if (Device.dwFrame != light_frame)

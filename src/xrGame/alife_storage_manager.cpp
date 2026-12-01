@@ -54,6 +54,7 @@ CALifeStorageManager::~CALifeStorageManager()
 void CALifeStorageManager::save(LPCSTR save_name_no_check, bool update_name)
 {
 	PROF_EVENT();
+	g_kt_frame.mark(KtFrameCost::m_save); // kt (#685): the frame journal
 	LPCSTR game_saves_path = FS.get_path("$game_saves$")->m_Path;
 
 	string_path save_name;

@@ -430,6 +430,15 @@ struct ENGINE_API KtFrameCost
 	float gt_ms[gt_count];
 	u32 gt_gc_steps;
 	u32 lua_kb; // the scripts' heap, set by the level on the main thread once a frame
+	// kt (#685): what the frame journal adds - the time inside Present (m_pRender->End), the frame limiter's spin,
+	// the moment the last Present returned, lights drawn with and without shadows, and what happened in the frame
+	float present_ms, limit_ms;
+	double present_at_ms; // since the journal's start, not reset by reset()
+	u32 lights_shadowed, lights_plain;
+	enum Mark { m_shot_actor = 1, m_shot_other = 2, m_flash = 4, m_save = 8, m_stream = 16, m_gc_cycle = 32, m_note = 64, m_hit = 128 };
+	volatile LONG marks; // set from any thread
+	string64 note; // kt_mark <text> from the console or a script, main thread
+	void mark(u32 m) { InterlockedOr(&marks, LONG(m)); }
 	DWORD main_thread;
 	float log_ms;
 	float worst_spawn_ms; // the dearest single object that went online this frame
@@ -447,13 +456,26 @@ struct ENGINE_API KtFrameCost
 		ZeroMemory(n, sizeof(n));
 		ZeroMemory(gt_ms, sizeof(gt_ms));
 		gt_gc_steps = 0;
+		present_ms = limit_ms = 0.f;
+		lights_shadowed = lights_plain = 0;
+		InterlockedExchange(&marks, 0);
+		note[0] = 0;
 		worst_spawn_ms = 0.f;
 		worst_spawn[0] = 0;
 	}
-	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), perf_s(60.f) { reset(); }
+	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), perf_s(60.f), journal(true) { reset(); }
 	float perf_s; // -kt_perf_log <s>: the [kt perf] line of all frames every so many seconds, 0 off
+	bool journal; // -kt_frame_journal 0 turns the journal of every frame off (#685)
 };
 extern ENGINE_API KtFrameCost g_kt_frame;
+
+// kt (#685): the frame journal - a line for every frame of a level into logs\kt_frames_<date>_<time>.csv, written by
+// its own thread. Called on the main thread once a frame with the frame's start-to-start time, before g_kt_frame.reset().
+ENGINE_API void kt_journal_frame(float frame_ms, bool paused, bool menu, bool loading);
+// the journal's clock, ms since its start
+ENGINE_API double kt_journal_now();
+// hand what is buffered to the disk now (the level goes away, the game ends)
+ENGINE_API void kt_journal_flush();
 
 // A part of the game thread's frame (KtFrameCost::GameStage); counts only off the main thread.
 struct KtGameScope
