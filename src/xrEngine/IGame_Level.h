@@ -466,6 +466,8 @@ struct ENGINE_API KtFrameCost
 	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), perf_s(60.f), journal(true) { reset(); }
 	float perf_s; // -kt_perf_log <s>: the [kt perf] line of all frames every so many seconds, 0 off
 	bool journal; // -kt_frame_journal 0 turns the journal of every frame off (#685)
+	// the stages are counted for the long-frame lines and for the journal: either keeps them on
+	bool counting() const { return log_ms > 0.f || journal; }
 };
 extern ENGINE_API KtFrameCost g_kt_frame;
 
@@ -483,7 +485,7 @@ struct KtGameScope
 	KtFrameCost::GameStage stage;
 	bool on;
 	CTimer timer;
-	KtGameScope(KtFrameCost::GameStage s) : stage(s), on(g_kt_frame.log_ms > 0.f && g_kt_frame.main_thread && !g_kt_frame.on_main())
+	KtGameScope(KtFrameCost::GameStage s) : stage(s), on(g_kt_frame.counting() && g_kt_frame.main_thread && !g_kt_frame.on_main())
 	{
 		if (on) timer.Start();
 	}
@@ -498,7 +500,7 @@ struct KtFrameScope
 	KtFrameCost::Stage stage;
 	bool on;
 	CTimer timer;
-	KtFrameScope(KtFrameCost::Stage s) : stage(s), on(g_kt_frame.log_ms > 0.f && g_kt_frame.on_main())
+	KtFrameScope(KtFrameCost::Stage s) : stage(s), on(g_kt_frame.counting() && g_kt_frame.on_main())
 	{
 		if (on) timer.Start();
 	}
