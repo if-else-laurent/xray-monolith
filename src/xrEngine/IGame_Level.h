@@ -534,6 +534,10 @@ public:
 	// Main, global functions
 	IGame_Level();
 	virtual ~IGame_Level();
+	// Seamless world experiment (kt): the collision model and the piece buffers being built aside are
+	// waited for and dropped. Called first thing by the game's level destructor: the build calls the
+	// level's virtual Load_GameSpecific_CFORM, which is gone once ~CLevel has run (#715)
+	void kt_stream_stop();
 
 	virtual shared_str name() const = 0;
 	virtual void GetLevelInfo(CServerInfo* si) = 0;

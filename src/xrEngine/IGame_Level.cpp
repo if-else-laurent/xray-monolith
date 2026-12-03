@@ -558,15 +558,23 @@ static xr_task_group kt_stage_task;
 static xr_atomic_u32 kt_cform_ready_ms, kt_stage_ready_ms; // from the decision (metrics)
 static u32 kt_ahead_ready_ms;
 
-IGame_Level::~IGame_Level()
+void IGame_Level::kt_stream_stop()
 {
-	Device.secondary_tasks.wait();
-	// seamless world experiment (kt): a collision model being built aside
+	// seamless world experiment (kt): a collision model being built aside, the pieces' buffers read
+	// beside it, the old model being freed - all on kt_stream_task / kt_stage_task
 	kt_stream_task.wait();
 	kt_stage_task.wait();
 	xr_delete(kt_fresh);
 	kt_stream_state = 0;
 	kt_stage_state = 0;
+}
+
+IGame_Level::~IGame_Level()
+{
+	Device.secondary_tasks.wait();
+	// again, for a level that is not a CLevel; here it is too late for one that is: the build's callback
+	// calls the pure Load_GameSpecific_CFORM of this destructor's vtable (#715)
+	kt_stream_stop();
 
 	if (Core.ParamsData.test(ECoreParams::nes_texture_storing))
 		Device.m_pRender->ResourcesStoreNecessaryTextures();

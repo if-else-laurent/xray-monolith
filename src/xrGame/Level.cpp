@@ -301,6 +301,10 @@ extern CAI_Space* g_ai_space;
 CLevel::~CLevel()
 {
     PROF_EVENT("CLevel::~CLevel");
+    // seamless world (kt): the collision model built aside calls this level's Load_GameSpecific_CFORM and
+    // reads the materials; it must be done before anything of the level goes (#715: pure virtual call
+    // in CDB::MODEL::build_arrays when a save was loaded while a neighbour's model was being built)
+    kt_stream_stop();
     //crash_saving::save_impl = nullptr; // CLevel not available, disable crash save
     xr_delete(g_player_hud);
     delete_data(m_script_attachments);
