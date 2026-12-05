@@ -108,7 +108,8 @@ dxRender_Visual* CModelPool::Instance_Duplicate(dxRender_Visual* V)
 
 dxRender_Visual* CModelPool::Instance_Load(const char* N, BOOL allow_register, bool assert)
 {
-	KtFrameScope kt_cost(KtFrameCost::models); // seamless world experiment (kt): a model read on the main thread
+	// seamless world experiment (kt): a model read on the main thread; the dearest of the frame by name (#747)
+	KtNamedScope kt_cost(KtFrameCost::models, N, g_kt_frame.model_worst_ms, g_kt_frame.model_worst, sizeof(g_kt_frame.model_worst));
 	dxRender_Visual* V;
 	string_path fn;
 	string_path name;

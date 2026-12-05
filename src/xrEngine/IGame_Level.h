@@ -443,7 +443,25 @@ struct ENGINE_API KtFrameCost
 	float log_ms;
 	float worst_spawn_ms; // the dearest single object that went online this frame
 	u32 changed_frame; // the frame of the last swap of neighbours: what came online after it is summed for ten seconds
-	string64 worst_spawn;
+	string128 worst_spawn; // section:visual (#747)
+	// kt (#745): the GPU's time of a frame (D3D11 timestamp queries, read some frames later - gpu_lag frames back); 0 -
+	// no answer this frame (none ready, a disjoint interval, or a renderer without the queries)
+	float gpu_ms;
+	u32 gpu_lag;
+	// kt (#744): shaders created this frame (CRender::shader_compile - the cache read or the compile, then
+	// CreateXShader, where DXMT translates to Metal), from any thread; the dearest one's name - main thread only
+	volatile LONG shader_n, shader_us;
+	float shader_worst_ms;
+	string128 shader_worst;
+	// kt (#747): the dearest texture and model read on the main thread this frame
+	float texture_worst_ms, model_worst_ms;
+	string128 texture_worst, model_worst;
+	void worst(float ms, float& worst_ms, char* name, size_t size, LPCSTR what)
+	{
+		if (ms <= worst_ms) return;
+		worst_ms = ms;
+		strncpy_s(name, size, what ? what : "?", _TRUNCATE);
+	}
 	bool on_main() const { return main_thread && GetCurrentThreadId() == main_thread; }
 	void add(Stage s, float t)
 	{
@@ -461,8 +479,13 @@ struct ENGINE_API KtFrameCost
 		// marks and note are taken by the journal itself (kt_journal_frame), atomically and under its lock
 		worst_spawn_ms = 0.f;
 		worst_spawn[0] = 0;
+		gpu_ms = 0.f;
+		gpu_lag = 0;
+		// shader_n and shader_us are taken by the journal (InterlockedExchange): they are added to from any thread
+		shader_worst_ms = texture_worst_ms = model_worst_ms = 0.f;
+		shader_worst[0] = texture_worst[0] = model_worst[0] = 0;
 	}
-	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), perf_s(60.f), journal(true) { note[0] = 0; reset(); }
+	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), shader_n(0), shader_us(0), perf_s(60.f), journal(true) { note[0] = 0; reset(); }
 	float perf_s; // -kt_perf_log <s>: the [kt perf] line of all frames every so many seconds, 0 off
 	bool journal; // -kt_frame_journal 0 turns the journal of every frame off (#685)
 	// the stages are counted for the long-frame lines and for the journal: either keeps them on
@@ -509,6 +532,39 @@ struct KtFrameScope
 	~KtFrameScope()
 	{
 		if (on) g_kt_frame.add(stage, timer.GetElapsed_sec() * 1000.f);
+	}
+};
+// kt (#744): a shader made (read from the cache or compiled, then created): counted from any thread, named on the main
+struct KtShaderScope
+{
+	LPCSTR name;
+	bool on;
+	CTimer timer;
+	KtShaderScope(LPCSTR n) : name(n), on(g_kt_frame.counting())
+	{
+		if (on) timer.Start();
+	}
+	~KtShaderScope()
+	{
+		if (!on) return;
+		const float ms = timer.GetElapsed_sec() * 1000.f;
+		InterlockedIncrement(&g_kt_frame.shader_n);
+		InterlockedExchangeAdd(&g_kt_frame.shader_us, LONG(ms * 1000.f));
+		if (g_kt_frame.on_main()) g_kt_frame.worst(ms, g_kt_frame.shader_worst_ms, g_kt_frame.shader_worst, sizeof(g_kt_frame.shader_worst), name);
+	}
+};
+// kt (#747): a stage of the main thread that also names its dearest item of the frame (a texture, a model)
+struct KtNamedScope
+{
+	KtFrameScope scope;
+	LPCSTR name;
+	float& worst_ms;
+	char* worst;
+	size_t size;
+	KtNamedScope(KtFrameCost::Stage s, LPCSTR n, float& w_ms, char* w, size_t sz) : scope(s), name(n), worst_ms(w_ms), worst(w), size(sz) {}
+	~KtNamedScope()
+	{
+		if (scope.on) g_kt_frame.worst(scope.elapsed_ms(), worst_ms, worst, size, name);
 	}
 };
 // Is the chunk to be added to the level that is being loaded now. Reads the keys on the first call.

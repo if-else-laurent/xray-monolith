@@ -10,6 +10,7 @@
 #include "../xrRender/dxRenderDeviceRender.h"
 #include "../xrRender/dxWallMarkArray.h"
 #include "../xrRender/dxUIShader.h"
+#include "../../xrEngine/IGame_Level.h" // kt (#744): KtShaderScope
 
 #include "../xrRenderDX10/3DFluid/dx103DFluidManager.h"
 #include "../xrRender/ShaderResourceTraits.h"
@@ -1404,6 +1405,7 @@ HRESULT CRender::shader_compile(
 	DWORD Flags,
 	void*& result)
 {
+	KtShaderScope kt_shader(name); // kt (#744): a shader made in this frame - the journal's shaders, shader_ms
 	D3D_SHADER_MACRO defines [128];
 	int def_it = 0;
 	char c_smapsize [32];
