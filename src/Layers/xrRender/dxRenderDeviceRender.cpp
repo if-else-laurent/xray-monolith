@@ -17,8 +17,8 @@ struct KtGpuTimer
 	u32 frame[ring];
 	bool issued[ring];
 	u32 at;
-	bool ready, failed;
-	KtGpuTimer() : at(0), ready(false), failed(false)
+	bool ready, failed, open, said_lost, said_disjoint;
+	KtGpuTimer() : at(0), ready(false), failed(false), open(false), said_lost(false), said_disjoint(false)
 	{
 		ZeroMemory(disjoint, sizeof(disjoint));
 		ZeroMemory(begin, sizeof(begin));
@@ -53,25 +53,26 @@ struct KtGpuTimer
 			issued[i] = false;
 		}
 		ready = false;
+		open = false;
 	}
 	void start()
 	{
-		if (!g_kt_frame.journal || !make()) return;
+		// only while a level runs: the journal writes nothing in the menu or at loading (review #745)
+		if (!g_kt_frame.journal || !g_pGameLevel || open || !make()) return;
 		if (issued[at]) return; // its answer is not read yet: this frame goes untimed
 		HW.pContext->Begin(disjoint[at]);
 		HW.pContext->End(begin[at]);
+		open = true; // a second Begin in the frame (r__pixel_calculator) does not start another pair
 	}
 	void stop()
 	{
-		if (!ready || !g_kt_frame.journal) return;
-		if (!issued[at])
-		{
-			HW.pContext->End(end[at]);
-			HW.pContext->End(disjoint[at]);
-			issued[at] = true;
-			frame[at] = Device.dwFrame;
-			at = (at + 1) % ring;
-		}
+		if (!ready || !open) return;
+		open = false;
+		HW.pContext->End(end[at]);
+		HW.pContext->End(disjoint[at]);
+		issued[at] = true;
+		frame[at] = Device.dwFrame;
+		at = (at + 1) % ring;
 		// the oldest issued set, if the GPU is done with it
 		for (int k = 0; k < ring; k++)
 		{
@@ -79,16 +80,27 @@ struct KtGpuTimer
 			if (!issued[i]) continue;
 			D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj;
 			UINT64 t0 = 0, t1 = 0;
-			if (HW.pContext->GetData(disjoint[i], &dj, sizeof(dj), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
-			    HW.pContext->GetData(begin[i], &t0, sizeof(t0), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK ||
-			    HW.pContext->GetData(end[i], &t1, sizeof(t1), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK)
+			HRESULT hr = HW.pContext->GetData(disjoint[i], &dj, sizeof(dj), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+			if (hr == S_OK) hr = HW.pContext->GetData(begin[i], &t0, sizeof(t0), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+			if (hr == S_OK) hr = HW.pContext->GetData(end[i], &t1, sizeof(t1), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+			if (hr == S_FALSE && Device.dwFrame - frame[i] <= 16)
 				break; // not yet: the later ones are not either
-			issued[i] = false;
-			if (!dj.Disjoint && dj.Frequency && t1 > t0)
+			issued[i] = false; // answered, failed (DXMT: an invalid event state) or stale: the set is free again
+			if (hr != S_OK)
 			{
-				g_kt_frame.gpu_ms = float(double(t1 - t0) * 1000.0 / double(dj.Frequency));
-				g_kt_frame.gpu_lag = Device.dwFrame - frame[i];
+				if (!said_lost) Msg("! [kt journal] a GPU timestamp got no answer (hr %08x, %u frames): such frames keep gpu 0",
+				                    u32(hr), Device.dwFrame - frame[i]);
+				said_lost = true;
+				continue;
 			}
+			if (dj.Disjoint || !dj.Frequency || t1 <= t0)
+			{
+				if (!said_disjoint) Msg("! [kt journal] a GPU timestamp was disjoint: such frames keep gpu 0");
+				said_disjoint = true;
+				continue;
+			}
+			g_kt_frame.gpu_ms = float(double(t1 - t0) * 1000.0 / double(dj.Frequency));
+			g_kt_frame.gpu_lag = Device.dwFrame - frame[i];
 		}
 	}
 };
