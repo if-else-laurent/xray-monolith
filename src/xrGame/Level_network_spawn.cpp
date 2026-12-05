@@ -20,8 +20,19 @@ void CLevel::cl_Process_Spawn(NET_Packet& P)
 	struct kt_spawn_cost
 	{
 		KtFrameScope scope;
-		LPCSTR name;
-		kt_spawn_cost(LPCSTR n) : scope(KtFrameCost::spawn), name(n) {}
+		string128 name; // section:visual (#747) - the entity is gone by the time this is destroyed, so a copy
+		kt_spawn_cost(LPCSTR n) : scope(KtFrameCost::spawn)
+		{
+			name[0] = 0;
+			if (scope.on && n) strncpy_s(name, sizeof(name), n, _TRUNCATE); // a section of 128+ chars is cut, not fatal
+		}
+		void visual(LPCSTR v)
+		{
+			if (!scope.on || !v || !*v) return;
+			string256 both;
+			xr_sprintf(both, "%s:%s", name, v);
+			strncpy_s(name, sizeof(name), both, _TRUNCATE);
+		}
 		~kt_spawn_cost()
 		{
 			const float ms = scope.elapsed_ms();
@@ -41,6 +52,7 @@ void CLevel::cl_Process_Spawn(NET_Packet& P)
 
 
 	E->Spawn_Read(P);
+	if (E->visual()) kt_cost.visual(E->visual()->get_visual());
 	if (E->s_flags.is(M_SPAWN_UPDATE))
 		E->UPDATE_Read(P);
 

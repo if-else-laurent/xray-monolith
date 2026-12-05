@@ -1,5 +1,116 @@
 #include "stdafx.h"
 #include "dxRenderDeviceRender.h"
+#include "../../xrEngine/IGame_Level.h" // kt (#745): g_kt_frame.gpu_ms
+
+#if defined(USE_DX11)
+// kt (#745): the GPU's time of a frame for the frame journal - a disjoint query around two timestamps, from Begin to
+// just before Present, in a ring of four: a set is read (without a flush) some frames after it was issued, so the
+// time lands in a later frame's line with its lag. A driver that cannot answer (DXMT may not time) leaves 0.
+namespace
+{
+struct KtGpuTimer
+{
+	enum { ring = 4 };
+	ID3D11Query* disjoint[ring];
+	ID3D11Query* begin[ring];
+	ID3D11Query* end[ring];
+	u32 frame[ring];
+	bool issued[ring];
+	u32 at;
+	bool ready, failed, open, said_lost, said_disjoint;
+	KtGpuTimer() : at(0), ready(false), failed(false), open(false), said_lost(false), said_disjoint(false)
+	{
+		ZeroMemory(disjoint, sizeof(disjoint));
+		ZeroMemory(begin, sizeof(begin));
+		ZeroMemory(end, sizeof(end));
+		ZeroMemory(frame, sizeof(frame));
+		ZeroMemory(issued, sizeof(issued));
+	}
+	bool make()
+	{
+		if (ready || failed) return ready;
+		D3D11_QUERY_DESC d = {D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
+		D3D11_QUERY_DESC s = {D3D11_QUERY_TIMESTAMP, 0};
+		for (int i = 0; i < ring; i++)
+			if (FAILED(HW.pDevice->CreateQuery(&d, &disjoint[i])) || FAILED(HW.pDevice->CreateQuery(&s, &begin[i])) ||
+			    FAILED(HW.pDevice->CreateQuery(&s, &end[i])))
+			{
+				Msg("* [kt journal] no GPU timestamp queries: the journal's gpu stays 0"); // "! [kt" is an error to world_test
+				drop();
+				failed = true;
+				return false;
+			}
+		ready = true;
+		return true;
+	}
+	void drop()
+	{
+		for (int i = 0; i < ring; i++)
+		{
+			_RELEASE(disjoint[i]);
+			_RELEASE(begin[i]);
+			_RELEASE(end[i]);
+			issued[i] = false;
+		}
+		ready = false;
+		open = false;
+	}
+	void start()
+	{
+		// only while a level runs: the journal writes nothing in the menu or at loading (review #745)
+		if (!g_kt_frame.journal || !g_pGameLevel || open || !make()) return;
+		if (issued[at]) return; // its answer is not read yet: this frame goes untimed
+		HW.pContext->Begin(disjoint[at]);
+		HW.pContext->End(begin[at]);
+		open = true; // a second Begin in the frame (r__pixel_calculator) does not start another pair
+	}
+	void stop()
+	{
+		if (!ready || !open) return;
+		open = false;
+		HW.pContext->End(end[at]);
+		HW.pContext->End(disjoint[at]);
+		issued[at] = true;
+		frame[at] = Device.dwFrame;
+		at = (at + 1) % ring;
+		// the oldest issued set, if the GPU is done with it
+		for (int k = 0; k < ring; k++)
+		{
+			const u32 i = (at + k) % ring;
+			if (!issued[i]) continue;
+			D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj;
+			UINT64 t0 = 0, t1 = 0;
+			HRESULT hr = HW.pContext->GetData(disjoint[i], &dj, sizeof(dj), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+			if (hr == S_OK) hr = HW.pContext->GetData(begin[i], &t0, sizeof(t0), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+			if (hr == S_OK) hr = HW.pContext->GetData(end[i], &t1, sizeof(t1), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+			if (hr == S_FALSE && Device.dwFrame - frame[i] <= 16)
+				break; // not yet: the later ones are not either
+			issued[i] = false; // answered, failed (DXMT: an invalid event state) or stale: the set is free again
+			if (hr != S_OK)
+			{
+				if (!said_lost) Msg("* [kt journal] a GPU timestamp got no answer (hr %08x, %u frames): such frames keep gpu 0",
+				                    u32(hr), Device.dwFrame - frame[i]);
+				said_lost = true;
+				continue;
+			}
+			if (dj.Disjoint || !dj.Frequency || t1 <= t0)
+			{
+				// DXMT gives every timestamp of a command buffer that buffer's gpuEndTime (TimestampReadbackCBuf):
+				// a frame's begin and end are one buffer, so t1 == t0 - no GPU time per frame there (#745)
+				if (!said_disjoint)
+					Msg("* [kt journal] GPU timestamps give no frame time (%s): gpu stays 0",
+					    dj.Disjoint ? "disjoint" : t1 == t0 ? "begin and end equal - DXMT's command buffer time" : "no frequency or end before begin");
+				said_disjoint = true;
+				continue;
+			}
+			g_kt_frame.gpu_ms = float(double(t1 - t0) * 1000.0 / double(dj.Frequency));
+			g_kt_frame.gpu_lag = Device.dwFrame - frame[i];
+		}
+	}
+};
+KtGpuTimer kt_gpu;
+}
+#endif
 
 #include "ResourceManager.h"
 
@@ -50,6 +161,9 @@ void dxRenderDeviceRender::ValidateHW()
 
 void dxRenderDeviceRender::DestroyHW()
 {
+#if defined(USE_DX11)
+	kt_gpu.drop(); // kt (#745): the queries go with the device
+#endif
 	xr_delete(Resources);
 	HW.DestroyDevice();
 }
@@ -351,6 +465,9 @@ void dxRenderDeviceRender::Begin()
 	CHK_DX(HW.pDevice->BeginScene());
 #endif	//	USE_DX10
 
+#if defined(USE_DX11)
+	kt_gpu.start();
+#endif
 	RCache.OnFrameBegin();
 	RCache.set_CullMode(CULL_CW);
 	RCache.set_CullMode(CULL_CCW);
@@ -407,6 +524,9 @@ void dxRenderDeviceRender::End()
 	}
 # endif
 
+#if defined(USE_DX11)
+	kt_gpu.stop(); // kt (#745)
+#endif
 	if (!Device.m_SecondViewport.IsSVPFrame() && !Device.m_SecondViewport.isCamReady) {
 		HW.m_pSwapChain->Present(present_interval, present_flags);
 	}

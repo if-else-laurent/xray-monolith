@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../xrEngine/IGame_Level.h" // kt (#685): g_kt_frame
 #include "../../xrEngine/xr_object.h"
 #include "FBasicVisual.h"
 #include "SkeletonCustom.h"
@@ -247,6 +248,7 @@ void CRender::render_lights(light_Package& LP)
 			{
 				PROF_EVENT("ACCUM_SPOT");
 				stats.ls_shadowed_rendered += (u32)L_spot_s.size();
+				g_kt_frame.lights_shadowed += (u32)L_spot_s.size(); // kt (#685): the frame journal
 				for (light* L : L_spot_s)
 				{
 					Target->accum_spot(L);
@@ -299,6 +301,7 @@ void CRender::render_lights(light_Package& LP)
 
 					Target->accum_point(L);
 					++stats.ls_unshadowed_point_rendered;
+					g_kt_frame.lights_plain++; // kt (#685)
 					render_indirect(L);
 				}
 				LP.v_point.clear();
@@ -319,6 +322,7 @@ void CRender::render_lights(light_Package& LP)
 
 					Target->accum_spot(L);
 					++stats.ls_unshadowed_spot_rendered;
+					g_kt_frame.lights_plain++; // kt (#685)
 					render_indirect(L);
 				}
 				LP.v_spot.clear();

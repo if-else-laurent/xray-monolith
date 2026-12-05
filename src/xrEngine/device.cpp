@@ -167,7 +167,14 @@ void CRenderDevice::End(void)
 	// Present goes here, so call OA Frame end.
 	if (g_SASH.IsBenchmarkRunning())
 		g_SASH.DisplayFrame(Device.fTimeGlobal);
-	m_pRender->End();
+	{
+		// kt (#685): Present is inside; under DXMT it may wait for a drawable, and the time between two of them is
+		// closer to what the screen shows than the frame's start-to-start time
+		const double at = kt_journal_now();
+		m_pRender->End();
+		g_kt_frame.present_at_ms = kt_journal_now();
+		g_kt_frame.present_ms += float(g_kt_frame.present_at_ms - at);
+	}
 
 # ifdef INGAME_EDITOR
     if (load_finished && m_editor)
@@ -374,7 +381,7 @@ void CRenderDevice::on_idle()
 		if (g_kt_frame.log_ms > 0.f && frame_ms > g_kt_frame.log_ms && g_pGameLevel && g_loading_events.empty())
 		{
 			const KtFrameCost& C = g_kt_frame;
-			string128 worst = "";
+			string256 worst = ""; // worst_spawn is up to 127 chars (#747): Debug's vsprintf_s would fail on 128
 			if (C.worst_spawn[0]) xr_sprintf(worst, ", dearest %s %.0f", C.worst_spawn, C.worst_spawn_ms);
 			Msg("* [kt frame] %u: %.0f ms - logic %.0f (stream %.0f, server %.0f, online %.0f x%u%s, offline %.0f x%u, models %.0f x%u, textures %.0f x%u, lua gc %.0f), render %.0f, wait %.0f (game thread: sheduler %.0f, parallel %.0f, alife %.0f, script gc %.0f, mt %.0f, gc %.0f x%u)",
 			    dwFrame, frame_ms, C.ms[KtFrameCost::logic], C.ms[KtFrameCost::stream], C.ms[KtFrameCost::server],
@@ -461,6 +468,7 @@ void CRenderDevice::on_idle()
 				started = false;
 			}
 		}
+		kt_journal_frame(frame_ms, Device.Paused() != FALSE, IsMainMenuActive(), !g_loading_events.empty());
 		g_kt_frame.reset();
 	}
 
@@ -616,12 +624,14 @@ void CRenderDevice::on_idle()
 			rr = refresh_rate;
 
 		time_span = std::chrono::duration_cast<std::chrono::duration<float>>(tcurrentf - tlastf);
+		const double kt_limit_from = kt_journal_now(); // kt (#685): the limiter's spin, part of no stage
 		while (time_span.count() < rr)
 		{
 			tcurrentf = std::chrono::high_resolution_clock::now();
 			time_span = std::chrono::duration_cast<std::chrono::duration<float>>(tcurrentf - tlastf);
 		}
 		tlastf = std::chrono::high_resolution_clock::now();
+		g_kt_frame.limit_ms += float(kt_journal_now() - kt_limit_from);
 	}
 #endif // ECO_RENDER END
 

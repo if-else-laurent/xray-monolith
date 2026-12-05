@@ -186,7 +186,8 @@ void CTexture::Load()
 {
 	PROF_EVENT("CTexture::Load");
 	if (flags.bLoaded || flags.bLoading) return;
-	KtFrameScope kt_cost(KtFrameCost::textures); // seamless world experiment (kt): a texture read on the main thread
+	// seamless world experiment (kt): a texture read on the main thread; the dearest of the frame by name (#747)
+	KtNamedScope kt_cost(KtFrameCost::textures, cName.c_str(), g_kt_frame.texture_worst_ms, g_kt_frame.texture_worst, sizeof(g_kt_frame.texture_worst));
 	flags.bLoading = true;
 	flags.bLoaded = false;
 	desc_cache = 0;

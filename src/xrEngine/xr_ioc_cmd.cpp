@@ -426,6 +426,19 @@ public:
 	}
 };
 
+// kt (#685): kt_mark <text> - a mark in the frame journal at this frame: the player binds it to a key
+// (bind_console kt_mark user kF6) and presses it when the game stutters; scripts call it for their events
+class CCC_KtMark : public IConsole_Command
+{
+public:
+	CCC_KtMark(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; };
+	virtual void Execute(LPCSTR args)
+	{
+		// cut to the note's size, never asserted: two marks in one frame are joined
+		kt_journal_note(args && args[0] ? args : "mark");
+	}
+};
+
 // Seamless world experiment (kt): kt_piece <number> <0|1|2> - let a piece go, take it in, or give it
 // back to the distance rule; without arguments the pieces are listed.
 class CCC_KtPiece : public IConsole_Command
@@ -1050,6 +1063,7 @@ void CCC_Register()
 	CMD1(CCC_Start, "start");
 	CMD1(CCC_Disconnect, "disconnect");
 	CMD1(CCC_KtPiece, "kt_piece");
+	CMD1(CCC_KtMark, "kt_mark");
 	// a neighbour's visuals read ahead, ms a frame; 0 - one visual a frame, every one at the edge of a step
 	// (world_test.py swaps)
 	CMD4(CCC_Float, "kt_ahead_budget", &g_kt_chunk.ahead_budget, 0.f, 100.f);

@@ -184,6 +184,7 @@ void XRay::Engine::GameThread()
             g_kt_frame.gt_gc_steps++;
             if (Device.LuaGC() == 1) // 1 informs that GC cycle is complete
             {
+                g_kt_frame.mark(KtFrameCost::m_gc_cycle); // kt (#685): the frame journal
                 Device.LuaGCDone = true;
                 break;
             }
