@@ -35,7 +35,7 @@ struct KtGpuTimer
 			if (FAILED(HW.pDevice->CreateQuery(&d, &disjoint[i])) || FAILED(HW.pDevice->CreateQuery(&s, &begin[i])) ||
 			    FAILED(HW.pDevice->CreateQuery(&s, &end[i])))
 			{
-				Msg("! [kt journal] no GPU timestamp queries: the journal's gpu stays 0");
+				Msg("* [kt journal] no GPU timestamp queries: the journal's gpu stays 0"); // "! [kt" is an error to world_test
 				drop();
 				failed = true;
 				return false;
@@ -88,14 +88,18 @@ struct KtGpuTimer
 			issued[i] = false; // answered, failed (DXMT: an invalid event state) or stale: the set is free again
 			if (hr != S_OK)
 			{
-				if (!said_lost) Msg("! [kt journal] a GPU timestamp got no answer (hr %08x, %u frames): such frames keep gpu 0",
+				if (!said_lost) Msg("* [kt journal] a GPU timestamp got no answer (hr %08x, %u frames): such frames keep gpu 0",
 				                    u32(hr), Device.dwFrame - frame[i]);
 				said_lost = true;
 				continue;
 			}
 			if (dj.Disjoint || !dj.Frequency || t1 <= t0)
 			{
-				if (!said_disjoint) Msg("! [kt journal] a GPU timestamp was disjoint: such frames keep gpu 0");
+				// DXMT gives every timestamp of a command buffer that buffer's gpuEndTime (TimestampReadbackCBuf):
+				// a frame's begin and end are one buffer, so t1 == t0 - no GPU time per frame there (#745)
+				if (!said_disjoint)
+					Msg("* [kt journal] GPU timestamps give no frame time (%s): gpu stays 0",
+					    dj.Disjoint ? "disjoint" : t1 == t0 ? "begin and end equal - DXMT's command buffer time" : "no frequency or end before begin");
 				said_disjoint = true;
 				continue;
 			}
