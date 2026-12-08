@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include <typeinfo> // kt (#770)
+#include "../xrEngine/IGame_Level.h" // kt (#770): g_kt_frame
 #include "UIDialogHolder.h"
 #include "ui/UIDialogWnd.h"
 #include "UIGameCustom.h"
@@ -260,17 +262,39 @@ void CDialogHolder::OnFrame()
 {
 	PROF_EVENT("CDialogHolder::OnFrame");
 	m_b_in_update = true;
+	// kt (#770): each window's Update timed for the frame journal (ui_what: the dearest window, class:name)
+	const bool kt_count = g_kt_frame.counting() && g_kt_frame.on_main();
+	auto update = [kt_count](CUIWindow* w)
+	{
+		if (!kt_count)
+		{
+			w->Update();
+			return;
+		}
+		CTimer timer;
+		timer.Start();
+		w->Update();
+		const float ms = timer.GetElapsed_sec() * 1000.f;
+		if (ms > g_kt_frame.ui_worst_ms)
+		{
+			LPCSTR cls = typeid(*w).name();
+			if (!strncmp(cls, "class ", 6)) cls += 6;
+			string128 name;
+			xr_sprintf(name, "%s:%s", cls, w->WindowName().size() ? w->WindowName().c_str() : "-");
+			g_kt_frame.worst(ms, g_kt_frame.ui_worst_ms, g_kt_frame.ui_worst, sizeof(g_kt_frame.ui_worst), name);
+		}
+	};
 	CUIDialogWnd* wnd = TopInputReceiver();
 	if (wnd && wnd->IsEnabled())
 	{
-		wnd->Update();
+		update(wnd);
 	}
 	//else
 	{
 		xr_vector<dlgItem>::iterator it = m_dialogsToRender.begin();
 		for (; it != m_dialogsToRender.end(); ++it)
 			if ((*it).enabled && (*it).wnd && (*it).wnd->IsEnabled())
-				(*it).wnd->Update();
+				update((*it).wnd);
 	}
 
 	m_b_in_update = false;

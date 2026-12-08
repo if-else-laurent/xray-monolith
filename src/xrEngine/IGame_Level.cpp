@@ -105,9 +105,9 @@ void kt_journal_open()
 		return;
 	}
 	string4096 head;
-	xr_sprintf(head, "# kt frame journal 3 (#685, #744, #745, #747, #762, #771, #791); started %04u-%02u-%02u %02u:%02u:%02u; keys %s\n"
+	xr_sprintf(head, "# kt frame journal 3 (#685, #744, #745, #747, #762, #771, #791, #770); started %04u-%02u-%02u %02u:%02u:%02u; keys %s\n"
 	                 "frame,t,dt,present_dt,logic,render,present,limit,wait,stream,server,spawn,spawn_n,offline_n,destroy_ms,destroy_n,models,textures,lua_gc,"
-	                 "gt_hud,gt_sound,gt_sheduler,gt_parallel,gt_alife,gt_script_gc,gt_mt,gt_gc,gc_steps,lua_mb,objects,lights_s,lights_u,gpu,gpu_lag,shaders,shader_ms,lua_kb,gc_max,x,y,z,state,marks,note,spawn_what,texture_what,model_what,shader_what,sched_n,sched_ms,sched_lua,sched_reg,sched_what,sched_classes,rt_ms,rt_lua,stalker_parts\n",
+	                 "gt_hud,gt_sound,gt_sheduler,gt_parallel,gt_alife,gt_script_gc,gt_mt,gt_gc,gc_steps,lua_mb,objects,lights_s,lights_u,gpu,gpu_lag,shaders,shader_ms,lua_kb,gc_max,x,y,z,state,marks,note,spawn_what,texture_what,model_what,shader_what,frame_what,ui_what,sched_n,sched_ms,sched_lua,sched_reg,sched_what,sched_classes,rt_ms,rt_lua,stalker_parts\n",
 	           t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, Core.Params);
 	fwrite(head, 1, xr_strlen(head), kt_journal.file);
 	fflush(kt_journal.file);
@@ -257,10 +257,11 @@ ENGINE_API void kt_journal_frame(float frame_ms, bool paused, bool menu, bool lo
 	xrCriticalSectionGuard guard(kt_journal.lock); // kt_mark writes the note under the same lock, from any thread
 	for (const char* c = C.note; *c; c++) line += (*c == ',' || *c == '\n' || *c == '\r') ? ' ' : *c;
 	C.note[0] = 0;
-	// the dearest object that went online (section:visual, #251), texture, model and shader of the frame, with ms
+	// the dearest object that went online (section:visual, #251), texture, model and shader of the frame, the dearest
+	// pureFrame and UI window of `logic` (#770), with ms
 	const struct { const char* name; float ms; } what[] = {
 		{C.worst_spawn, C.worst_spawn_ms}, {C.texture_worst, C.texture_worst_ms}, {C.model_worst, C.model_worst_ms},
-		{C.shader_worst, C.shader_worst_ms}};
+		{C.shader_worst, C.shader_worst_ms}, {C.frame_worst, C.frame_worst_ms}, {C.ui_worst, C.ui_worst_ms}};
 	for (const auto& w : what)
 	{
 		line += ',';
