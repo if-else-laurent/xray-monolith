@@ -1473,7 +1473,7 @@ int CLevel::kt_lua_gc_step(lua_State* L, int data)
 	if (ms > g_kt_frame.gc_step_max_ms)
 		g_kt_frame.gc_step_max_ms = ms;
 	const int after = lua_gc(L, LUA_GCKTSTATE, 0) & 15;
-	if ((before & 15) != pause && (before & 15) <= atomic && (after > atomic || res == 1))
+	if ((before & 15) <= atomic && (after > atomic || res == 1)) // from the pause res 1 needs the atomic phase too
 		g_kt_frame.mark(KtFrameCost::m_gc_atomic); // this step went through the atomic phase
 	return res;
 }
