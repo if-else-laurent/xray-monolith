@@ -15,6 +15,7 @@ ENGINE_API void (*g_kt_orphan_child)(CObject* parent, CObject* child) = nullptr;
 static bool kt_unloading = false; // kt (#383): Unload destroys what is left in any order - no owner lets go there
 ENGINE_API u32 g_kt_relcase_batch = 64; // kt (#771), see xr_object_list.h
 ENGINE_API u32 g_kt_destroy_per_frame = 0;
+ENGINE_API float g_kt_destroy_budget_ms = 0.f;
 static void kt_destroy_keys()
 {
 	static bool read = false;
@@ -22,10 +23,12 @@ static void kt_destroy_keys()
 	read = true;
 	if (LPCSTR k = strstr(Core.Params, "-kt_relcase_batch ")) sscanf(k + 18, "%u", &g_kt_relcase_batch);
 	if (LPCSTR k = strstr(Core.Params, "-kt_destroy_per_frame ")) sscanf(k + 22, "%u", &g_kt_destroy_per_frame);
+	if (LPCSTR k = strstr(Core.Params, "-kt_destroy_budget ")) sscanf(k + 19, "%f", &g_kt_destroy_budget_ms);
 	if (!g_kt_relcase_batch) g_kt_relcase_batch = 1;
 	Msg("* [kt destroy] live objects are told of departing ones %u at a time; %s", g_kt_relcase_batch,
 	    g_kt_destroy_per_frame ? "the destroy queue is capped a frame (-kt_destroy_per_frame)" : "the destroy queue goes whole each frame");
 	if (g_kt_destroy_per_frame) Msg("* [kt destroy] at most %u objects of the destroy queue go in a frame", g_kt_destroy_per_frame);
+	if (g_kt_destroy_budget_ms > 0.f) Msg("* [kt destroy] the destroy queue stops in a frame after %.1f ms, a batch at least", g_kt_destroy_budget_ms);
 }
 
 class fClassEQ
@@ -294,10 +297,10 @@ void CObjectList::Update(bool bForce)
 
 void CObjectList::ProcessDestroyQueue()
 {
-    ProcessDestroyQueueImpl(destroy_queue, g_kt_destroy_per_frame);
+    ProcessDestroyQueueImpl(destroy_queue, g_kt_destroy_per_frame, g_kt_destroy_budget_ms);
 }
 
-void CObjectList::ProcessDestroyQueueImpl(Objects& queue, u32 cap)
+void CObjectList::ProcessDestroyQueueImpl(Objects& queue, u32 cap, float budget_ms)
 {
     if (!queue.empty())
     {
@@ -317,9 +320,22 @@ void CObjectList::ProcessDestroyQueueImpl(Objects& queue, u32 cap)
             work.swap(queue);
         if (kt_cost.on) g_kt_frame.destroy_objects += work.size();
 
-        const int batch = int(g_kt_relcase_batch ? g_kt_relcase_batch : 1);
+        // kt (#772): with a time budget the queue stops between batches once it is spent; the rest goes back to the
+        // queue's end and goes first next frame. One batch always goes, so the queue never stands. A departing object
+        // costs ~0.3 ms (its net_Destroy most of it, the batched relcase saves only ~16 %), so under a budget a batch is
+        // at most 16 objects: ~5 ms, not ~20 ms for 64.
+        const int batch = budget_ms > 0.f ? _min(16, int(g_kt_relcase_batch ? g_kt_relcase_batch : 1))
+                                          : int(g_kt_relcase_batch ? g_kt_relcase_batch : 1);
+        CTimer kt_spent;
+        if (budget_ms > 0.f) kt_spent.Start();
         for (int end = int(work.size()); end > 0; end -= batch)
         {
+            if (budget_ms > 0.f && end < int(work.size()) && kt_spent.GetElapsed_sec() * 1000.f >= budget_ms)
+            {
+                queue.insert(queue.end(), work.begin(), work.begin() + end);
+                if (kt_cost.on) g_kt_frame.destroy_objects -= end;
+                break;
+            }
             const int begin = end > batch ? end - batch : 0;
             // kt (#771, Anomaly/GAMMA/Monolith): every live object is told of the batch's departing objects in one
             // visit, not visited once per departing object (11 thousand live x 2-3 thousand departing was 1.2-2.2 s

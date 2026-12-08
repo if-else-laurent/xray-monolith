@@ -13,6 +13,8 @@ class NET_Packet;
 // Read once from the command line by the first CObjectList.
 extern ENGINE_API u32 g_kt_relcase_batch;
 extern ENGINE_API u32 g_kt_destroy_per_frame;
+// kt (#772): the destroy queue goes in a frame until so many ms are spent, a batch at least (0 - no time limit)
+extern ENGINE_API float g_kt_destroy_budget_ms;
 
 class ENGINE_API CObjectList
 {
@@ -77,7 +79,8 @@ public:
 	void Update(bool bForce);
     void ProcessDestroyQueue();
     // kt (#771): cap - at most so many objects of the queue, its last ones (0 - all)
-    void ProcessDestroyQueueImpl(Objects& queue, u32 cap = 0);
+    // kt (#772): budget_ms - stop between batches once so many ms are spent (0 - no limit)
+    void ProcessDestroyQueueImpl(Objects& queue, u32 cap = 0, float budget_ms = 0.f);
 	// kt (#771): an object still waiting in the destroy queue goes now (a new object of its id is being spawned)
 	bool kt_destroy_now(CObject* O);
     void ClearProcessDestroyQueueFromDevice();
