@@ -78,6 +78,8 @@ public:
     void ProcessDestroyQueue();
     // kt (#771): cap - at most so many objects of the queue, its last ones (0 - all)
     void ProcessDestroyQueueImpl(Objects& queue, u32 cap = 0);
+	// kt (#771): an object still waiting in the destroy queue goes now (a new object of its id is being spawned)
+	bool kt_destroy_now(CObject* O);
     void ClearProcessDestroyQueueFromDevice();
 
 	void net_Register(CObject* O);

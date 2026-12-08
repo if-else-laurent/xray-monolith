@@ -366,6 +366,24 @@ void CObjectList::ProcessDestroyQueueImpl(Objects& queue, u32 cap)
     }
 }
 
+bool CObjectList::kt_destroy_now(CObject* O)
+{
+	// kt (#771): with -kt_destroy_per_frame an object may wait in the queue for some frames; if its id comes online
+	// again meanwhile, the old one goes first, as it would have without the cap
+	for (Objects* q : {&destroy_queue, &force_destroy_queue})
+	{
+		auto it = std::find(q->begin(), q->end(), O);
+		if (it == q->end())
+			continue;
+		q->erase(it);
+		Objects one;
+		one.push_back(O);
+		ProcessDestroyQueueImpl(one);
+		return true;
+	}
+	return false;
+}
+
 void CObjectList::net_Register(CObject* O)
 {
 	R_ASSERT(O);
