@@ -1461,12 +1461,36 @@ void CLevel::script_gc()
 // as rare as the scripts' allocation makes them. lua_gc_pace 0 - the old way. Returns lua_gc's answer, or 2 when it
 // did not step.
 BOOL psLua_GCPace = TRUE;
+// kt (#762): LuaJIT's account of its last atomic phase (lj_gc.c atomic): a line in the log for each one over 10 ms -
+// which part of it held the thread and how many userdata it walked
+extern "C" double kt_lj_atomic_us[6];
+extern "C" unsigned long long kt_lj_atomic_n[4];
+extern "C" volatile long kt_lj_atomic_seq;
+static void kt_lua_gc_atomic_log(lua_State* L)
+{
+	static long seen = 0;
+	if (kt_lj_atomic_seq == seen)
+		return;
+	seen = kt_lj_atomic_seq;
+	const double* us = kt_lj_atomic_us;
+	const double total = us[0] + us[1] + us[2] + us[3] + us[4] + us[5];
+	if (total < 10000.)
+		return;
+	Msg("[kt gc atomic] %.1f ms: left-overs %.1f, roots %.1f, grayagain %.1f (%llu KB), userdata %.1f (%llu walked, %llu KB to "
+	    "finalize), their marks %.1f, weak %.1f (%llu tables); heap %d KB, pace %d, frame %u",
+	    total / 1000., us[0] / 1000., us[1] / 1000., us[2] / 1000., kt_lj_atomic_n[2] >> 10, us[3] / 1000., kt_lj_atomic_n[0],
+	    kt_lj_atomic_n[1] >> 10, us[4] / 1000., us[5] / 1000., kt_lj_atomic_n[3], lua_gc(L, LUA_GCCOUNT, 0), psLua_GCPace,
+	    Device.dwFrame);
+}
 int CLevel::kt_lua_gc_step(lua_State* L, int data)
 {
 	enum { pause = 0, atomic = 2 }; // LuaJIT's GCSpause, GCSatomic
 	const int before = lua_gc(L, LUA_GCKTSTATE, 0);
 	if (psLua_GCPace && before == (pause | 16))
+	{
+		kt_lua_gc_atomic_log(L); // an atomic phase run by an allocation's own step (lj_gc_check)
 		return 2;
+	}
 	const double from = kt_journal_now();
 	const int res = lua_gc(L, LUA_GCSTEP, data);
 	const float ms = float(kt_journal_now() - from);
@@ -1475,6 +1499,7 @@ int CLevel::kt_lua_gc_step(lua_State* L, int data)
 	const int after = lua_gc(L, LUA_GCKTSTATE, 0) & 15;
 	if ((before & 15) <= atomic && (after > atomic || res == 1)) // from the pause res 1 needs the atomic phase too
 		g_kt_frame.mark(KtFrameCost::m_gc_atomic); // this step went through the atomic phase
+	kt_lua_gc_atomic_log(L);
 	return res;
 }
 
