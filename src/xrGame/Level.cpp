@@ -1466,8 +1466,74 @@ BOOL psLua_GCPace = TRUE;
 extern "C" double kt_lj_atomic_us[6];
 extern "C" unsigned long long kt_lj_atomic_n[4];
 extern "C" volatile long kt_lj_atomic_seq;
+// kt (#762): where the scripts make their userdata - console lua_udata_sample <N>: every N-th one is put down to the
+// first Lua line of its stack with its caller ("file:line < file:line"); every 60 s the top 20 go to the log as
+// [kt udata] lines with the count of all userdata a second. The scripts' own vector(), luabind objects and the like:
+// each is walked by every atomic phase of the GC until swept, and finalized one by one.
+int psLua_UdataSample = 0;
+extern "C" void (*kt_lj_udata_hook)(lua_State* L);
+extern "C" unsigned int kt_lj_udata_every;
+extern "C" unsigned long long kt_lj_udata_total;
+static xr_map<xr_string, u32> kt_udata_sites;
+static xrCriticalSection kt_udata_lock;
+static void kt_udata_site(lua_State* L)
+{
+	string512 key;
+	key[0] = 0;
+	int found = 0;
+	lua_Debug ar;
+	for (int level = 0; level < 12 && found < 2 && lua_getstack(L, level, &ar); ++level)
+	{
+		if (!lua_getinfo(L, "Sl", &ar) || ar.currentline < 0)
+			continue;
+		string256 one;
+		xr_sprintf(one, "%s%s:%d", found ? " < " : "", ar.short_src, ar.currentline);
+		xr_strcat(key, one);
+		++found;
+	}
+	if (!found)
+		xr_strcpy(key, "(no Lua frame)");
+	xrCriticalSection::raii guard(&kt_udata_lock);
+	++kt_udata_sites[key];
+}
+static void kt_udata_report()
+{
+	kt_lj_udata_every = u32(psLua_UdataSample);
+	kt_lj_udata_hook = psLua_UdataSample ? &kt_udata_site : nullptr;
+	static u32 next_ms = 0;
+	static unsigned long long total_before = 0;
+	const u32 now = Device.dwTimeGlobal;
+	if (!psLua_UdataSample)
+	{
+		next_ms = 0;
+		return;
+	}
+	if (!next_ms)
+	{
+		next_ms = now + 60000;
+		total_before = kt_lj_udata_total;
+		kt_udata_sites.clear();
+		return;
+	}
+	if (now < next_ms)
+		return;
+	xr_vector<std::pair<u32, xr_string>> top;
+	xrCriticalSection::raii guard(&kt_udata_lock);
+	for (const auto& kv : kt_udata_sites)
+		top.emplace_back(kv.second, kv.first);
+	std::sort(top.begin(), top.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+	Msg("[kt udata] %.0f userdata a second over %.0f s, sampled 1 in %d, %u sites; top:",
+	    double(kt_lj_udata_total - total_before) / ((now - next_ms + 60000) / 1000.), (now - next_ms + 60000) / 1000., psLua_UdataSample,
+	    u32(kt_udata_sites.size()));
+	for (size_t i = 0; i < top.size() && i < 20; ++i)
+		Msg("[kt udata] %6u x%d  %s", top[i].first, psLua_UdataSample, top[i].second.c_str());
+	kt_udata_sites.clear();
+	total_before = kt_lj_udata_total;
+	next_ms = now + 60000;
+}
 static void kt_lua_gc_atomic_log(lua_State* L)
 {
+	kt_udata_report();
 	static long seen = 0;
 	if (kt_lj_atomic_seq == seen)
 		return;
