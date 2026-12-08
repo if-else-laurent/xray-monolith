@@ -1447,9 +1447,35 @@ void CLevel::script_gc()
 		PROF_EVENT("CLevel::script_gc");
 		KtFrameScope kt_cost(KtFrameCost::lua_gc);
 		KtGameScope kt_game_cost(KtFrameCost::gt_script_gc); // when it runs in seqParallel
-		lua_gc(ai().script_engine().lua(), LUA_GCSTEP, psLUA_GCSTEP);
+		kt_lua_gc_step(ai().script_engine().lua(), psLUA_GCSTEP);
 	}
 	
+}
+
+// kt (Anomaly/GAMMA/Monolith, #762): lua_gc(LUA_GCSTEP) in the collector's pause starts a new cycle at once, whatever
+// the threshold: the parallel steps (up to lua_parallel_gc_call_amount a frame) and script_gc ran the cycles back to
+// back - one in 17-27 frames in the user's GAMMA (07.12, 60-75 MB heap), and the atomic phase of each, which LuaJIT
+// cannot split, held the game thread ~30 ms while the main thread waited for it: half of all stutters, ~1.8 a second.
+// Now the engine steps the collector only when a cycle is on or the heap has reached LuaJIT's own threshold (pause,
+// 200 % of the heap left after the last cycle): the work of a cycle is the same, the cycles - and their atomic phases -
+// as rare as the scripts' allocation makes them. lua_gc_pace 0 - the old way. Returns lua_gc's answer, or 2 when it
+// did not step.
+BOOL psLua_GCPace = TRUE;
+int CLevel::kt_lua_gc_step(lua_State* L, int data)
+{
+	enum { pause = 0, atomic = 2 }; // LuaJIT's GCSpause, GCSatomic
+	const int before = lua_gc(L, LUA_GCKTSTATE, 0);
+	if (psLua_GCPace && before == (pause | 16))
+		return 2;
+	const double from = kt_journal_now();
+	const int res = lua_gc(L, LUA_GCSTEP, data);
+	const float ms = float(kt_journal_now() - from);
+	if (ms > g_kt_frame.gc_step_max_ms)
+		g_kt_frame.gc_step_max_ms = ms;
+	const int after = lua_gc(L, LUA_GCKTSTATE, 0) & 15;
+	if ((before & 15) != pause && (before & 15) <= atomic && (after > atomic || res == 1))
+		g_kt_frame.mark(KtFrameCost::m_gc_atomic); // this step went through the atomic phase
+	return res;
 }
 
 // demonized: bind LuaGC call to be available in device.cpp
@@ -1465,7 +1491,7 @@ bool CLevel::Load(u32 dwNum)
 // demonized: called from Device, via Device.LuaGC pointer
 int CLevel::LuaGC()
 {
-    return lua_gc(ai().script_engine().lua(), LUA_GCSTEP, psLua_ParallelGCStep);
+    return kt_lua_gc_step(ai().script_engine().lua(), psLua_ParallelGCStep); // kt (#762): 2 - not stepped
 }
 void CLevel::LuaGCDebug()
 {

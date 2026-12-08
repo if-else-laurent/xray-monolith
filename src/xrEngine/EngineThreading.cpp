@@ -181,8 +181,11 @@ void XRay::Engine::GameThread()
         do
         {
             Device.LuaGCCount++;
+            const int gc = Device.LuaGC();
+            if (gc == 2) // kt (#762): the collector owes no work and no cycle is on - do not start one early
+                break;
             g_kt_frame.gt_gc_steps++;
-            if (Device.LuaGC() == 1) // 1 informs that GC cycle is complete
+            if (gc == 1) // 1 informs that GC cycle is complete
             {
                 g_kt_frame.mark(KtFrameCost::m_gc_cycle); // kt (#685): the frame journal
                 Device.LuaGCDone = true;

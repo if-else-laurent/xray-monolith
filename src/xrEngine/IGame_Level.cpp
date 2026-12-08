@@ -104,9 +104,9 @@ void kt_journal_open()
 		return;
 	}
 	string4096 head;
-	xr_sprintf(head, "# kt frame journal 2 (#685, #744, #745, #747); started %04u-%02u-%02u %02u:%02u:%02u; keys %s\n"
+	xr_sprintf(head, "# kt frame journal 3 (#685, #744, #745, #747, #762); started %04u-%02u-%02u %02u:%02u:%02u; keys %s\n"
 	                 "frame,t,dt,present_dt,logic,render,present,limit,wait,stream,server,spawn,spawn_n,offline_n,models,textures,lua_gc,"
-	                 "gt_hud,gt_sound,gt_sheduler,gt_parallel,gt_alife,gt_script_gc,gt_mt,gt_gc,gc_steps,lua_mb,objects,lights_s,lights_u,gpu,gpu_lag,shaders,shader_ms,lua_kb,x,y,z,state,marks,note,spawn_what,texture_what,model_what,shader_what\n",
+	                 "gt_hud,gt_sound,gt_sheduler,gt_parallel,gt_alife,gt_script_gc,gt_mt,gt_gc,gc_steps,lua_mb,objects,lights_s,lights_u,gpu,gpu_lag,shaders,shader_ms,lua_kb,gc_max,x,y,z,state,marks,note,spawn_what,texture_what,model_what,shader_what\n",
 	           t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, Core.Params);
 	fwrite(head, 1, xr_strlen(head), kt_journal.file);
 	fflush(kt_journal.file);
@@ -224,13 +224,14 @@ ENGINE_API void kt_journal_frame(float frame_ms, bool paused, bool menu, bool lo
 	kt_int(line, u32(InterlockedExchange(&C.shader_n, 0)));
 	kt_num(line, float(InterlockedExchange(&C.shader_us, 0)) / 1000.f);
 	kt_int(line, C.lua_kb);
+	kt_num(line, C.gc_step_max_ms); // #762
 	xr_sprintf(b, "%.0f,%.0f,%.0f,%s,", Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z,
 	           loading ? "load" : menu ? "menu" : paused ? "pause" : "play");
 	line += b;
-	static const char* names[] = {"shot", "npc_shot", "flash", "save", "stream", "gc_cycle", "note", "hit"};
+	static const char* names[] = {"shot", "npc_shot", "flash", "save", "stream", "gc_cycle", "note", "hit", "gc_atomic"};
 	bool first = true;
 	const LONG marks = InterlockedExchange(&C.marks, 0); // a mark set between the read and reset() is not lost
-	for (int i = 0; i < 8; i++)
+	for (int i = 0; i < 9; i++)
 		if (marks & (1 << i))
 		{
 			if (!first) line += '|';

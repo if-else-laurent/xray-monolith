@@ -334,6 +334,7 @@ public:
 	void __stdcall script_gc(); // GC-cycle
     static int LuaGC(); // GC that will called from Device via Device.LuaGC
     static void LuaGCDebug(); // GC that will called from Device via Device.LuaGCDebug
+    static int kt_lua_gc_step(struct lua_State* L, int data); // kt (#762): a step only when a cycle is on or is owed
 	IC CPHCommander& ph_commander();
 	IC CPHCommander& ph_commander_scripts();
 	IC CPHCommander& ph_commander_physics_worldstep();

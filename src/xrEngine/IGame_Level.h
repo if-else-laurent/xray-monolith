@@ -429,13 +429,14 @@ struct ENGINE_API KtFrameCost
 	enum GameStage { gt_hud, gt_sound, gt_sheduler, gt_parallel, gt_alife, gt_script_gc, gt_mt, gt_gc, gt_count };
 	float gt_ms[gt_count];
 	u32 gt_gc_steps;
+	float gc_step_max_ms; // kt (#762): the longest single Lua GC step of the frame (the parallel steps or script_gc)
 	u32 lua_kb; // the scripts' heap, set by the level on the main thread once a frame
 	// kt (#685): what the frame journal adds - the time inside Present (m_pRender->End), the frame limiter's spin,
 	// the moment the last Present returned, lights drawn with and without shadows, and what happened in the frame
 	float present_ms, limit_ms;
 	double present_at_ms; // since the journal's start, not reset by reset()
 	u32 lights_shadowed, lights_plain;
-	enum Mark { m_shot_actor = 1, m_shot_other = 2, m_flash = 4, m_save = 8, m_stream = 16, m_gc_cycle = 32, m_note = 64, m_hit = 128 };
+	enum Mark { m_shot_actor = 1, m_shot_other = 2, m_flash = 4, m_save = 8, m_stream = 16, m_gc_cycle = 32, m_note = 64, m_hit = 128, m_gc_atomic = 256 };
 	volatile LONG marks; // set from any thread
 	string64 note; // kt_mark <text> from the console or a script, main thread
 	void mark(u32 m) { InterlockedOr(&marks, LONG(m)); }
@@ -474,6 +475,7 @@ struct ENGINE_API KtFrameCost
 		ZeroMemory(n, sizeof(n));
 		ZeroMemory(gt_ms, sizeof(gt_ms));
 		gt_gc_steps = 0;
+		gc_step_max_ms = 0.f;
 		present_ms = limit_ms = 0.f;
 		lights_shadowed = lights_plain = 0;
 		// marks and note are taken by the journal itself (kt_journal_frame), atomically and under its lock
