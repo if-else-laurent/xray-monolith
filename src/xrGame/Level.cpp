@@ -1460,7 +1460,7 @@ void CLevel::script_gc()
 // 200 % of the heap left after the last cycle): the work of a cycle is the same, the cycles - and their atomic phases -
 // as rare as the scripts' allocation makes them. lua_gc_pace 0 - the old way. Returns lua_gc's answer, or 2 when it
 // did not step.
-BOOL psLua_GCPace = TRUE;
+BOOL psLua_GCPace = FALSE; // 08.12 A/B (#764): pace 1 leaves fewer but 50-100 ms freezes - off until the user compares by hand
 // kt (#762): LuaJIT's account of its last atomic phase (lj_gc.c atomic): a line in the log for each one over 10 ms -
 // which part of it held the thread and how many userdata it walked
 extern "C" double kt_lj_atomic_us[6];
