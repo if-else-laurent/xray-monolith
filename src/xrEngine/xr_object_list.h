@@ -5,6 +5,15 @@
 class ENGINE_API CObject;
 class NET_Packet;
 
+// kt (Anomaly, GAMMA, Monolith; #771): how the destroy queue lets objects go. Every live object is told of every
+// departing one (net_Relcase); a mass offline of 2-3 thousand objects on a level of 11 thousand cost 1.2-2.2 s in one
+// frame, the live objects walked once per departing object. Now they are walked once per batch of departing objects:
+// -kt_relcase_batch <n> (64; 1 - one at a time, as it was). -kt_destroy_per_frame <n>: at most so many objects of
+// the destroy queue go in a frame, the rest wait for the next ones (0 - all, as it was); a frame budget may set it.
+// Read once from the command line by the first CObjectList.
+extern ENGINE_API u32 g_kt_relcase_batch;
+extern ENGINE_API u32 g_kt_destroy_per_frame;
+
 class ENGINE_API CObjectList
 {
 private:
@@ -67,7 +76,8 @@ public:
 	void SingleUpdate(CObject* O);
 	void Update(bool bForce);
     void ProcessDestroyQueue();
-    void ProcessDestroyQueueImpl(Objects& queue);
+    // kt (#771): cap - at most so many objects of the queue, its last ones (0 - all)
+    void ProcessDestroyQueueImpl(Objects& queue, u32 cap = 0);
     void ClearProcessDestroyQueueFromDevice();
 
 	void net_Register(CObject* O);

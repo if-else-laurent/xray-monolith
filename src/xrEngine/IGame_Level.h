@@ -435,6 +435,7 @@ struct ENGINE_API KtFrameCost
 	float present_ms, limit_ms;
 	double present_at_ms; // since the journal's start, not reset by reset()
 	u32 lights_shadowed, lights_plain;
+	u32 destroy_objects; // kt (#771): objects the destroy queues let go this frame (n[destroy] counts the calls)
 	enum Mark { m_shot_actor = 1, m_shot_other = 2, m_flash = 4, m_save = 8, m_stream = 16, m_gc_cycle = 32, m_note = 64, m_hit = 128 };
 	volatile LONG marks; // set from any thread
 	string64 note; // kt_mark <text> from the console or a script, main thread
@@ -476,6 +477,7 @@ struct ENGINE_API KtFrameCost
 		gt_gc_steps = 0;
 		present_ms = limit_ms = 0.f;
 		lights_shadowed = lights_plain = 0;
+		destroy_objects = 0;
 		// marks and note are taken by the journal itself (kt_journal_frame), atomically and under its lock
 		worst_spawn_ms = 0.f;
 		worst_spawn[0] = 0;
