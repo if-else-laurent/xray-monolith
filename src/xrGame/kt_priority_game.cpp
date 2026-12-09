@@ -348,12 +348,12 @@ void report()
 		if (S.ms.empty())
 			continue;
 		std::sort(S.ms.begin(), S.ms.end());
-		string64 near = "";
+		string64 close_by = "";
 		if (c == living && S.in_view_near)
-			xr_sprintf(near, ", %u in view within 50 m", S.in_view_near);
+			xr_sprintf(close_by, ", %u in view within 50 m", S.in_view_near);
 		string128 one;
 		xr_sprintf(one, " %s %u: p50 %.0f, p95 %.0f, max %.0f ms%s;", names[c], u32(S.ms.size()), S.ms[S.ms.size() / 2],
-		           S.ms[S.ms.size() * 95 / 100], S.ms.back(), near);
+		           S.ms[S.ms.size() * 95 / 100], S.ms.back(), close_by);
 		xr_strcat(line, one);
 		S.ms.clear();
 		S.in_view_near = 0;
