@@ -506,6 +506,11 @@ ENGINE_API double kt_journal_now();
 ENGINE_API void kt_journal_flush();
 // kt_mark <text>: a note at this frame, from any thread (under the journal's lock)
 ENGINE_API void kt_journal_note(LPCSTR text);
+// kt (#772 steps 3-4, 7): a comment line of its own between the frames ("# " + text), from any thread; the stand reads
+// "# appear: ..." from it. g_kt_appear_every: the things' appear lines, one in so many (-kt_appear_every, 10; the living
+// all), told in "# settings:"
+ENGINE_API void kt_journal_line(LPCSTR text);
+extern ENGINE_API int g_kt_appear_every;
 
 // A part of the game thread's frame (KtFrameCost::GameStage); counts only off the main thread.
 struct KtGameScope

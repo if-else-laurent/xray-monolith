@@ -158,6 +158,17 @@ ENGINE_API void kt_journal_note(LPCSTR text)
 	g_kt_frame.mark(KtFrameCost::m_note);
 }
 
+ENGINE_API int g_kt_appear_every = 10;
+ENGINE_API void kt_journal_line(LPCSTR text)
+{
+	if (!g_kt_frame.journal || !kt_journal.file)
+		return;
+	xrCriticalSectionGuard guard(kt_journal.lock);
+	kt_journal.front += "# ";
+	kt_journal.front += text;
+	kt_journal.front += "\n";
+}
+
 ENGINE_API void kt_journal_flush()
 {
 	if (kt_journal.file) kt_journal_write();
@@ -179,10 +190,10 @@ ENGINE_API void kt_journal_frame(float frame_ms, bool paused, bool menu, bool lo
 	if (kt_journal.rows % 64 == 0)
 	{
 		string512 now;
-		xr_sprintf(now, "# settings: level %s, %ux%u, r__framelimit %d, rs_v_sync %s, lua_parallel_gc %d, weather %s",
+		xr_sprintf(now, "# settings: level %s, %ux%u, r__framelimit %d, rs_v_sync %s, lua_parallel_gc %d, weather %s, appear_every %d",
 		           g_pGameLevel->name().c_str(), Device.dwWidth, Device.dwHeight, ps_framelimiter,
 		           psDeviceFlags.test(rsVSync) ? "on" : "off", int(psLua_ParallelGC),
-		           g_pGamePersistent ? g_pGamePersistent->Environment().GetWeather().c_str() : "?");
+		           g_pGamePersistent ? g_pGamePersistent->Environment().GetWeather().c_str() : "?", g_kt_appear_every);
 		if (xr_strcmp(now, kt_journal.settings))
 		{
 			xr_strcpy(kt_journal.settings, now);
@@ -522,6 +533,7 @@ static void kt_chunk_setup()
 		sscanf(k + 18, "%d", &on);
 		g_kt_frame.journal = on != 0;
 	}
+	if (LPCSTR k = strstr(params, "-kt_appear_every ")) sscanf(k + 17, "%d", &g_kt_appear_every); // kt (#772 step 7)
 	if (g_kt_chunk.pieces.empty()) return;
 	g_kt_chunk.select(0);
 	g_kt_chunk.configured = true;

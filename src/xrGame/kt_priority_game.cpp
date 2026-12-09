@@ -291,6 +291,7 @@ void ahead_textures(float budget_ms)
 
 // --- the time to appear ---
 static u32 s_wanted[0x10000];
+static float s_wanted_metres[0x10000]; // its distance to the camera when it first asked (d_enter of "# appear")
 struct AppearStats
 {
 	xr_vector<float> ms;
@@ -304,7 +305,11 @@ void wanted(u16 id)
 	// a mark older than 2 minutes is of an object that wanted once and went away
 	const u32 now = _max(1u, Device.dwTimeGlobal);
 	if (!s_wanted[id] || now - s_wanted[id] > 120000)
+	{
 		s_wanted[id] = now;
+		CSE_ALifeDynamicObject* o = ai().get_alife() ? ai().alife().objects().object(id, true) : nullptr;
+		s_wanted_metres[id] = o ? Device.vCameraPosition.distance_to(o->o_Position) : -1.f;
+	}
 }
 void forget(u16 id) { s_wanted[id] = 0; }
 
@@ -329,6 +334,25 @@ void appeared(u16 id, CSE_ALifeDynamicObject* o, float spawn_ms)
 		Msg("[kt appear] %s %s, %.0f m%s, %s: waited %.0f ms, spawn %.1f ms", v.hostile ? "hostile" : "other", o->name_replace(),
 		    v.metres, in_view ? " in view" : "", v.mandatory ? "mandatory" : "by the budget", waited, spawn_ms);
 	}
+	// the stand's line (#772 step 7): # appear: t_ms,id,class,wait_ms,d_enter,d_appear,view - the living all, the
+	// rest one in -kt_appear_every
+	static u32 s_rest = 0;
+	if (v.c != living && (g_kt_appear_every <= 0 || (s_rest++ % u32(g_kt_appear_every)) != 0))
+		return;
+	LPCSTR cls = "other";
+	switch (v.c)
+	{
+	case living: cls = key_class(v.key) == lc_dead ? "npc_dead" : v.hostile ? "npc_enemy" : "npc_friend"; break;
+	case items: cls = "item"; break;
+	case hazards: cls = "hazard"; break;
+	case physics: cls = "physics"; break;
+	case lights: cls = "light"; break;
+	default: break;
+	}
+	string256 line;
+	xr_sprintf(line, "appear: %.1f,%u,%s,%.0f,%.1f,%.1f,%d", kt_journal_now(), u32(id), cls, waited, s_wanted_metres[id],
+	           v.metres, in_view ? 1 : 0);
+	kt_journal_line(line);
 }
 
 void report()
