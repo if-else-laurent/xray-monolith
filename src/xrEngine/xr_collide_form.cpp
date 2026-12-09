@@ -258,6 +258,10 @@ BOOL CCF_Skeleton::_RayQuery(const collide::ray_defs& Q, collide::rq_results& R)
 	}
 
 	BOOL bHIT = FALSE;
+	// kt (#780): BuildState of another thread's ray rebuilds `elements` (clear, push_back: a new block) under this
+	// lock while this loop walked the old one - the bones thread's IK foot ray died there on a freed page (soak 240,
+	// 2026-12-09). Shared, and nothing is waited for inside the loop, so no lock order to break.
+	xrSRWLockGuard kt_elements_guard(&build_lock, true);
 	for (ElementVecIt I = elements.begin(); I != elements.end(); I++)
 	{
 		if (!I->valid())continue;
