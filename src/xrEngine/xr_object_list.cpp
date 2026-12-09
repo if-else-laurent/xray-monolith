@@ -295,6 +295,12 @@ void CObjectList::Update(bool bForce)
         ProcessDestroyQueue();
 }
 
+void CObjectList::ProcessDestroyQueueWhole()
+{
+    ProcessDestroyQueueImpl(force_destroy_queue);
+    ProcessDestroyQueueImpl(destroy_queue);
+}
+
 void CObjectList::ProcessDestroyQueue()
 {
     ProcessDestroyQueueImpl(destroy_queue, g_kt_destroy_per_frame, g_kt_destroy_budget_ms);

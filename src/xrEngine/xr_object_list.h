@@ -78,6 +78,9 @@ public:
 	void SingleUpdate(CObject* O);
 	void Update(bool bForce);
     void ProcessDestroyQueue();
+    // kt (#786): the whole queue, without the frame's cap and budget - for a level that goes as a whole (remove_objects,
+    // net_Stop): objects must not outlive the actor there
+    void ProcessDestroyQueueWhole();
     // kt (#771): cap - at most so many objects of the queue, its last ones (0 - all)
     // kt (#772): budget_ms - stop between batches once so many ms are spent (0 - no limit)
     void ProcessDestroyQueueImpl(Objects& queue, u32 cap = 0, float budget_ms = 0.f);

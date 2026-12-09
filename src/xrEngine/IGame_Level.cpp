@@ -854,7 +854,7 @@ void IGame_Level::net_Stop()
     for (int i = 0; i < 6; i++)
     {
         Objects.Update(false);
-        Objects.ProcessDestroyQueue();
+        Objects.ProcessDestroyQueueWhole(); // kt (#786)
     }
 		
 	// Destroy all objects
