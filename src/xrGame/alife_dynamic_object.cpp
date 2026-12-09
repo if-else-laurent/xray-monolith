@@ -298,8 +298,8 @@ void kt_online_first(CALifeSwitchManager& manager)
 		return;
 	xr_vector<ALife::_OBJECT_ID> ids;
 	ids.swap(kt_waiting);
-	const Fvector& actor = manager.graph().actor()->o_Position;
-	const GameGraph::_LEVEL_ID level = manager.graph().level().level_id();
+	const Fvector& actor = ai().alife().graph().actor()->o_Position;
+	const GameGraph::_LEVEL_ID level = ai().alife().graph().level().level_id();
 	struct Item
 	{
 		CSE_ALifeDynamicObject* o;
@@ -309,7 +309,7 @@ void kt_online_first(CALifeSwitchManager& manager)
 	items.reserve(ids.size());
 	for (const ALife::_OBJECT_ID id : ids)
 	{
-		CSE_ALifeDynamicObject* o = manager.objects().object(id, true);
+		CSE_ALifeDynamicObject* o = ai().alife().objects().object(id, true);
 		if (!o || o->m_bOnline || o->ID_Parent != 0xffff ||
 		    ai().game_graph().vertex(o->m_tGraphID)->level_id() != level)
 			continue;
