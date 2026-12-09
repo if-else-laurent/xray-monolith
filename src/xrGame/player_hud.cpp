@@ -1634,6 +1634,14 @@ u32 player_hud::script_anim_play(u8 hand, LPCSTR section, LPCSTR anm_name, bool 
 			m_item_pos = attach_offs;
 		}
 	}
+	else
+	{
+		// kt (#787, Monolith): a section without item_visual must not keep the item model of the previous
+		// script motion (FDDA right after eating): its motion is looked up here and the assert read item_visual
+		// of the hands section - CInifile::r_string fatal
+		script_anim_item_model = nullptr;
+		script_anim_lead_gun = false;
+	}
 
 	script_anim_offset[0] = offs;
 	script_anim_offset[1] = rrot;
@@ -1665,7 +1673,7 @@ u32 player_hud::script_anim_play(u8 hand, LPCSTR section, LPCSTR anm_name, bool 
 		if (!M2.valid())
 			M2 = script_anim_item_model->ID_Cycle_Safe("idle");
 
-		R_ASSERT3(M2.valid(), "model %s has no motion [idle] ", pSettings->r_string(m_sect_name, "item_visual"));
+		R_ASSERT3(M2.valid(), "script motion item model has no motion [idle], section", section); // kt (#787, Monolith): the hands section has no item_visual
 
 		u16 root_id = script_anim_item_model->dcast_PKinematics()->LL_GetBoneRoot();
 		CBoneInstance& root_binst = script_anim_item_model->dcast_PKinematics()->LL_GetBoneInstance(root_id);
