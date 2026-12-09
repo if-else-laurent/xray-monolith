@@ -13,6 +13,23 @@
 
 ENGINE_API void (*g_kt_orphan_child)(CObject* parent, CObject* child) = nullptr; // kt (#383), see xr_object_list.h
 static bool kt_unloading = false; // kt (#383): Unload destroys what is left in any order - no owner lets go there
+ENGINE_API u32 g_kt_relcase_batch = 64; // kt (#771), see xr_object_list.h
+ENGINE_API u32 g_kt_destroy_per_frame = 0;
+ENGINE_API float g_kt_destroy_budget_ms = 0.f;
+static void kt_destroy_keys()
+{
+	static bool read = false;
+	if (read) return;
+	read = true;
+	if (LPCSTR k = strstr(Core.Params, "-kt_relcase_batch ")) sscanf(k + 18, "%u", &g_kt_relcase_batch);
+	if (LPCSTR k = strstr(Core.Params, "-kt_destroy_per_frame ")) sscanf(k + 22, "%u", &g_kt_destroy_per_frame);
+	if (LPCSTR k = strstr(Core.Params, "-kt_destroy_budget ")) sscanf(k + 19, "%f", &g_kt_destroy_budget_ms);
+	if (!g_kt_relcase_batch) g_kt_relcase_batch = 1;
+	Msg("* [kt destroy] live objects are told of departing ones %u at a time; %s", g_kt_relcase_batch,
+	    g_kt_destroy_per_frame ? "the destroy queue is capped a frame (-kt_destroy_per_frame)" : "the destroy queue goes whole each frame");
+	if (g_kt_destroy_per_frame) Msg("* [kt destroy] at most %u objects of the destroy queue go in a frame", g_kt_destroy_per_frame);
+	if (g_kt_destroy_budget_ms > 0.f) Msg("* [kt destroy] the destroy queue stops in a frame after %.1f ms, a batch at least", g_kt_destroy_budget_ms);
+}
 
 class fClassEQ
 {
@@ -30,6 +47,7 @@ BOOL debug_destroy = TRUE;
 CObjectList::CObjectList() :
 	m_owner_thread_id(GetCurrentThreadId())
 {
+	kt_destroy_keys();
 	ZeroMemory(map_NETID, 0xffff * sizeof(CObject*));
 }
 
@@ -39,6 +57,9 @@ CObjectList::~CObjectList()
 	R_ASSERT(objects_sleeping.empty());
     ProcessDestroyQueueImpl(force_destroy_queue);
     ProcessDestroyQueueImpl(destroy_queue);
+    // kt (#771): what was queued while the queues went is let go unprocessed, as the old clear() of the queue did
+    force_destroy_queue.clear();
+    destroy_queue.clear();
     R_ASSERT(destroy_queue.empty());
     R_ASSERT(force_destroy_queue.empty());
 	//. R_ASSERT ( map_NETID.empty() );
@@ -276,49 +297,107 @@ void CObjectList::Update(bool bForce)
 
 void CObjectList::ProcessDestroyQueue()
 {
-    ProcessDestroyQueueImpl(destroy_queue);
+    ProcessDestroyQueueImpl(destroy_queue, g_kt_destroy_per_frame, g_kt_destroy_budget_ms);
 }
 
-void CObjectList::ProcessDestroyQueueImpl(Objects& queue)
+void CObjectList::ProcessDestroyQueueImpl(Objects& queue, u32 cap, float budget_ms)
 {
     if (!queue.empty())
     {
         PROF_EVENT("CObjectList::Update/destroy_queue");
         KtFrameScope kt_cost(KtFrameCost::destroy); // kt: objects going offline (KtFrameCost)
-        for (int it = queue.size() - 1; it >= 0; it--)
+        // kt (#771): the objects of this call are taken out of the queue first: what is queued while they go (a
+        // child set to destroy by its parent's net_Destroy) waits for the next call instead of being cleared
+        // unprocessed with the rest of the queue, as it was. With a cap, the queue's last ones go - the order was
+        // always from the end.
+        Objects work;
+        if (cap && queue.size() > cap)
         {
-            auto obj = queue[it];
-            for (const auto oit : objects_active)
-                oit->net_Relcase(obj);
+            work.assign(queue.end() - cap, queue.end());
+            queue.resize(queue.size() - cap);
+        }
+        else
+            work.swap(queue);
+        if (kt_cost.on) g_kt_frame.destroy_objects += work.size();
 
-            for (const auto oit : objects_sleeping)
-                oit->net_Relcase(obj);
-
-            if (Sound)
-                Sound->object_relcase(obj);
-
-            auto It = m_relcase_callbacks.begin();
-            auto Ite = m_relcase_callbacks.end();
-            for (; It != Ite; ++It)
+        // kt (#772): with a time budget the queue stops between batches once it is spent; the rest goes back to the
+        // queue's end and goes first next frame. One batch always goes, so the queue never stands. A departing object
+        // costs ~0.3 ms (its net_Destroy most of it, the batched relcase saves only ~16 %), so under a budget a batch is
+        // at most 16 objects: ~5 ms, not ~20 ms for 64.
+        const int batch = budget_ms > 0.f ? _min(16, int(g_kt_relcase_batch ? g_kt_relcase_batch : 1))
+                                          : int(g_kt_relcase_batch ? g_kt_relcase_batch : 1);
+        CTimer kt_spent;
+        if (budget_ms > 0.f) kt_spent.Start();
+        for (int end = int(work.size()); end > 0; end -= batch)
+        {
+            if (budget_ms > 0.f && end < int(work.size()) && kt_spent.GetElapsed_sec() * 1000.f >= budget_ms)
             {
-                VERIFY(*(*It).m_ID == (It - m_relcase_callbacks.begin()));
-                (*It).m_Callback(obj);
-            }     
+                queue.insert(queue.end(), work.begin(), work.begin() + end);
+                if (kt_cost.on) g_kt_frame.destroy_objects -= end;
+                break;
+            }
+            const int begin = end > batch ? end - batch : 0;
+            // kt (#771, Anomaly/GAMMA/Monolith): every live object is told of the batch's departing objects in one
+            // visit, not visited once per departing object (11 thousand live x 2-3 thousand departing was 1.2-2.2 s
+            // in a frame). The departing ones of a batch are still live here and are told of one another, the
+            // first to go included (it was not told of those after it: it had left the list).
+            {
+                PROF_EVENT("CObjectList::destroy_queue/relcase");
+                for (const auto oit : objects_active)
+                    for (int it = end - 1; it >= begin; it--)
+                        oit->net_Relcase(work[it]);
 
-            if (g_hud)
-                g_hud->net_Relcase(obj);
+                for (const auto oit : objects_sleeping)
+                    for (int it = end - 1; it >= begin; it--)
+                        oit->net_Relcase(work[it]);
+            }
+
+            for (int it = end - 1; it >= begin; it--)
+            {
+                auto obj = work[it];
+
+                if (Sound)
+                    Sound->object_relcase(obj);
+
+                auto It = m_relcase_callbacks.begin();
+                auto Ite = m_relcase_callbacks.end();
+                for (; It != Ite; ++It)
+                {
+                    VERIFY(*(*It).m_ID == (It - m_relcase_callbacks.begin()));
+                    (*It).m_Callback(obj);
+                }
+
+                if (g_hud)
+                    g_hud->net_Relcase(obj);
 
 #ifdef DEBUG
-            if (debug_destroy)
-                Msg("Destroying object[%x][%x] [%d][%s] frame[%d]", fast_dynamic_cast<void*>(obj), obj, obj->ID(), *obj->cName(), Device.dwFrame);
+                if (debug_destroy)
+                    Msg("Destroying object[%x][%x] [%d][%s] frame[%d]", fast_dynamic_cast<void*>(obj), obj, obj->ID(), *obj->cName(), Device.dwFrame);
 #endif // DEBUG
 
-            obj->net_Destroy();
-            Destroy(obj);
+                obj->net_Destroy();
+                Destroy(obj);
+            }
         }
-
-        queue.clear();
     }
+}
+
+bool CObjectList::kt_destroy_now(CObject* O)
+{
+	// kt (#771): with -kt_destroy_per_frame an object may wait in the queue for some frames; if its id comes online
+	// again meanwhile, the old one goes first, as it would have without the cap
+	for (Objects* q : {&destroy_queue, &force_destroy_queue})
+	{
+		auto it = std::find(q->begin(), q->end(), O);
+		if (it == q->end())
+			continue;
+		q->erase(it);
+		Objects one;
+		one.push_back(O);
+		ProcessDestroyQueueImpl(one);
+		return true;
+	}
+	return false;
 }
 
 void CObjectList::net_Register(CObject* O)

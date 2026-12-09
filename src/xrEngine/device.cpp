@@ -385,7 +385,7 @@ void CRenderDevice::on_idle()
 			if (C.worst_spawn[0]) xr_sprintf(worst, ", dearest %s %.0f", C.worst_spawn, C.worst_spawn_ms);
 			Msg("* [kt frame] %u: %.0f ms - logic %.0f (stream %.0f, server %.0f, online %.0f x%u%s, offline %.0f x%u, models %.0f x%u, textures %.0f x%u, lua gc %.0f), render %.0f, wait %.0f (game thread: sheduler %.0f, parallel %.0f, alife %.0f, script gc %.0f, mt %.0f, gc %.0f x%u)",
 			    dwFrame, frame_ms, C.ms[KtFrameCost::logic], C.ms[KtFrameCost::stream], C.ms[KtFrameCost::server],
-			    C.ms[KtFrameCost::spawn], C.n[KtFrameCost::spawn], worst, C.ms[KtFrameCost::destroy], C.n[KtFrameCost::destroy],
+			    C.ms[KtFrameCost::spawn], C.n[KtFrameCost::spawn], worst, C.ms[KtFrameCost::destroy], C.destroy_objects,
 			    C.ms[KtFrameCost::models], C.n[KtFrameCost::models], C.ms[KtFrameCost::textures], C.n[KtFrameCost::textures],
 			    C.ms[KtFrameCost::lua_gc], C.ms[KtFrameCost::render], C.ms[KtFrameCost::wait],
 			    C.gt_ms[KtFrameCost::gt_sheduler], C.gt_ms[KtFrameCost::gt_parallel], C.gt_ms[KtFrameCost::gt_alife],

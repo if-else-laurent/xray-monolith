@@ -104,8 +104,8 @@ void kt_journal_open()
 		return;
 	}
 	string4096 head;
-	xr_sprintf(head, "# kt frame journal 3 (#685, #744, #745, #747, #762); started %04u-%02u-%02u %02u:%02u:%02u; keys %s\n"
-	                 "frame,t,dt,present_dt,logic,render,present,limit,wait,stream,server,spawn,spawn_n,offline_n,models,textures,lua_gc,"
+	xr_sprintf(head, "# kt frame journal 3 (#685, #744, #745, #747, #762, #771); started %04u-%02u-%02u %02u:%02u:%02u; keys %s\n"
+	                 "frame,t,dt,present_dt,logic,render,present,limit,wait,stream,server,spawn,spawn_n,offline_n,destroy_ms,destroy_n,models,textures,lua_gc,"
 	                 "gt_hud,gt_sound,gt_sheduler,gt_parallel,gt_alife,gt_script_gc,gt_mt,gt_gc,gc_steps,lua_mb,objects,lights_s,lights_u,gpu,gpu_lag,shaders,shader_ms,lua_kb,gc_max,x,y,z,state,marks,note,spawn_what,texture_what,model_what,shader_what\n",
 	           t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, Core.Params);
 	fwrite(head, 1, xr_strlen(head), kt_journal.file);
@@ -208,6 +208,9 @@ ENGINE_API void kt_journal_frame(float frame_ms, bool paused, bool menu, bool lo
 	kt_num(line, C.ms[KtFrameCost::spawn]);
 	kt_int(line, C.n[KtFrameCost::spawn]);
 	kt_int(line, C.n[KtFrameCost::destroy]);
+	// kt (#771): the destroy queues' time and objects; the plain queue runs in seqParallelBeforRender, outside logic
+	kt_num(line, C.ms[KtFrameCost::destroy]);
+	kt_int(line, C.destroy_objects);
 	kt_num(line, C.ms[KtFrameCost::models]);
 	kt_num(line, C.ms[KtFrameCost::textures]);
 	kt_num(line, C.ms[KtFrameCost::lua_gc]);

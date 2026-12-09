@@ -5,6 +5,7 @@
 #include "x_ray.h"
 #include "xr_ioconsole.h"
 #include "xr_ioc_cmd.h"
+#include "xr_object_list.h" // kt (#771): g_kt_destroy_per_frame
 //#include "fbasicvisual.h"
 #include "cameramanager.h"
 #include "environment.h"
@@ -1067,6 +1068,12 @@ void CCC_Register()
 	// a neighbour's visuals read ahead, ms a frame; 0 - one visual a frame, every one at the edge of a step
 	// (world_test.py swaps)
 	CMD4(CCC_Float, "kt_ahead_budget", &g_kt_chunk.ahead_budget, 0.f, 100.f);
+	// kt (#771): at most so many objects of the destroy queue go in a frame (0 - all); the key -kt_destroy_per_frame
+	// sets it at start, a script may set it later
+	CMD4(CCC_Integer, "kt_destroy_per_frame", (int*)&g_kt_destroy_per_frame, 0, 100000);
+	// kt (#772): the destroy queue stops in a frame once so many ms are spent, a batch at least (0 - no limit);
+	// the key -kt_destroy_budget sets it at start
+	CMD4(CCC_Float, "kt_destroy_budget", &g_kt_destroy_budget_ms, 0.f, 1000.f);
 	CMD1(CCC_SaveCFG, "cfg_save");
 	CMD1(CCC_LoadCFG, "cfg_load");
 
