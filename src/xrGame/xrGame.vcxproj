@@ -1343,6 +1343,7 @@
     <ClInclude Include="kills_store.h" />
     <ClInclude Include="kills_store_inline.h" />
     <ClInclude Include="Level.h" />
+    <ClInclude Include="kt_priority_game.h" />
     <ClInclude Include="LevelDebugScript.h" />
     <ClInclude Include="Level_Bullet_Manager.h" />
     <ClInclude Include="level_changer.h" />
@@ -2606,6 +2607,7 @@
     <ClCompile Include="alife_communication_manager.cpp" />
     <ClCompile Include="alife_creature_abstract.cpp" />
     <ClCompile Include="alife_dynamic_object.cpp" />
+    <ClCompile Include="kt_priority_game.cpp" />
     <ClCompile Include="alife_graph_registry.cpp" />
     <ClCompile Include="alife_group_abstract.cpp" />
     <ClCompile Include="alife_group_registry.cpp" />

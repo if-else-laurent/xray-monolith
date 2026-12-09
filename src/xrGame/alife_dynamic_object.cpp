@@ -26,6 +26,7 @@
 #include "holder_custom.h"
 #include "alife_switch_manager.h" // kt (#772): kt_online_first
 #include "alife_level_registry.h"
+#include "kt_priority_game.h" // kt (#772 steps 3-4)
 
 void CSE_ALifeDynamicObject::on_spawn()
 {
@@ -235,8 +236,10 @@ bool kt_land_absent(const CSE_ALifeDynamicObject* object)
 // frame; the rest stay offline till the next update, which comes the next frame.
 static u32 kt_online_frame = u32(-1), kt_online_count = 0;
 static u32 kt_load_near_frame = 0, kt_load_update_frame = 0;
-void kt_online_counted()
+void kt_online_counted(CSE_ALifeDynamicObject* object)
 {
+	if (object && g_kt_chunk.active)
+		kt_prio::online_counted(kt_prio::collection_of(object)); // kt (#772): by collections
 	// only what really went: an object that passes the budget and fails further on (762 frames of the screen on a
 	// save of the own build) must not hold the screen
 	if (Device.dwPrecacheFrame)
@@ -260,6 +263,9 @@ bool kt_load_pending()
 	return (!kt_load_update_frame || kt_load_update_frame <= kt_load_near_frame || Device.dwFrame <= kt_load_near_frame + 3);
 }
 void kt_online_wait(ALife::_OBJECT_ID id);
+static bool kt_online_request(const CSE_ALifeDynamicObject* object);
+// kt: true - the object does not come online now. Asked only of an object that wants to and may (in its radius, over
+// its land, its rules passed).
 bool kt_online_full(const CSE_ALifeDynamicObject* object)
 {
 	if (g_kt_chunk.active && object->ID != 0 && Device.dwPrecacheFrame && g_kt_chunk.online_at_load > 0.f)
@@ -268,7 +274,11 @@ bool kt_online_full(const CSE_ALifeDynamicObject* object)
 			return (true);
 		return (false);
 	}
-	if (!g_kt_chunk.active || !g_kt_chunk.online_per_frame || object->ID == 0 || kt_online_frame != Device.dwFrame)
+	if (!g_kt_chunk.active || object->ID == 0)
+		return (false);
+	if (kt_prio::active())
+		return (kt_online_request(object));
+	if (!g_kt_chunk.online_per_frame || kt_online_frame != Device.dwFrame)
 		return (false);
 	if (kt_online_count < g_kt_chunk.online_per_frame)
 		return (false);
@@ -284,10 +294,104 @@ bool kt_online_full(const CSE_ALifeDynamicObject* object)
 // that is no longer an offline object of the player's level is dropped.
 static xr_vector<ALife::_OBJECT_ID> kt_waiting;
 static xr_set<ALife::_OBJECT_ID> kt_waiting_set;
+// kt (#772 step 3, the priority core): an object that wants to come online is a request; the requests of an update
+// go online at its end by their collections' counts (-kt_online_per_frame split by the shares, the remainder to the
+// others) and by the key, the most important first. Mandatory ones (an enemy within -kt_mandatory, a hazard within a
+// step) go at once. The rest stay requests for the next update; each is checked anew when its turn comes.
+struct KtRequest
+{
+	ALife::_OBJECT_ID id;
+	kt_prio::Collection c;
+	kt_prio::Key key;
+};
+static xr_vector<KtRequest> kt_requests;
+static xr_set<ALife::_OBJECT_ID> kt_requests_set;
+static ALife::_OBJECT_ID kt_admitting = ALife::_OBJECT_ID(-1);
+static bool kt_online_request(const CSE_ALifeDynamicObject* object)
+{
+	CSE_ALifeDynamicObject* o = const_cast<CSE_ALifeDynamicObject*>(object);
+	kt_prio::wanted(o->ID);
+	if (o->ID == kt_admitting)
+		return (false); // its turn
+	kt_prio::Verdict v;
+	kt_prio::judge(o, v);
+	if (v.mandatory)
+	{
+		kt_prio::mandatory_one();
+		return (false);
+	}
+	if (kt_requests.size() < 4096 && kt_requests_set.insert(o->ID).second)
+		kt_requests.push_back({o->ID, v.c, v.key});
+	g_kt_chunk.busy();
+	return (true);
+}
+static u32 kt_rank_of(kt_prio::Collection c)
+{
+	for (u32 r = 0; r < kt_prio::count; ++r)
+		if (kt_prio::rank[r] == c)
+			return r;
+	return kt_prio::count;
+}
+void kt_online_admit(CALifeSwitchManager& manager)
+{
+	if (kt_requests.empty() || !kt_prio::active() || Device.dwPrecacheFrame)
+		return;
+	xr_vector<KtRequest> asked;
+	asked.swap(kt_requests);
+	kt_requests_set.clear();
+	// checked and judged anew: the camera has turned, the object may have gone (the level registry - the actor's
+	// level only, a valid vertex; a member of a squad is left to its squad, #206)
+	xr_vector<std::pair<CSE_ALifeDynamicObject*, KtRequest>> live;
+	live.reserve(asked.size());
+	for (const KtRequest& r : asked)
+	{
+		CSE_ALifeDynamicObject* o = ai().alife().graph().level().object(r.id, true);
+		if (!o || o->m_bOnline || o->ID_Parent != 0xffff)
+			continue;
+		CSE_ALifeMonsterAbstract* monster = smart_cast<CSE_ALifeMonsterAbstract*>(o);
+		if (monster && monster->m_group_id != 0xffff)
+			continue;
+		kt_prio::Verdict v;
+		kt_prio::judge(o, v);
+		live.push_back({o, {r.id, v.c, v.key}});
+	}
+	std::sort(live.begin(), live.end(), [](const auto& a, const auto& b) {
+		const u32 ra = kt_rank_of(a.second.c), rb = kt_rank_of(b.second.c);
+		return ra != rb ? ra < rb : a.second.key > b.second.key;
+	});
+	xr_vector<u32> later;
+	for (int pass = 1; pass <= 2; ++pass)
+	{
+		const u32 n = pass == 1 ? u32(live.size()) : u32(later.size());
+		for (u32 k = 0; k < n; ++k)
+		{
+			const u32 i = pass == 1 ? k : later[k];
+			auto& one = live[i];
+			if (kt_prio::count_allowance(one.second.c, pass) == 0)
+			{
+				if (pass == 1)
+					later.push_back(i);
+				else if (kt_requests_set.insert(one.second.id).second)
+				{
+					kt_requests.push_back(one.second); // the next update, in this order
+					kt_prio::deferred(one.second.c);
+				}
+				continue;
+			}
+			kt_admitting = one.second.id;
+			manager.switch_object(one.first);
+			kt_admitting = ALife::_OBJECT_ID(-1);
+		}
+	}
+	if (!kt_requests.empty())
+		g_kt_chunk.busy();
+}
 void kt_online_forget() // a new A-Life or a load: the ids kept name nothing of it
 {
 	kt_waiting.clear();
 	kt_waiting_set.clear();
+	kt_requests.clear();
+	kt_requests_set.clear();
 }
 void kt_online_wait(ALife::_OBJECT_ID id)
 {
@@ -355,12 +459,15 @@ void CSE_ALifeDynamicObject::try_switch_online()
 			alife().scheduled().add(this);
 	}
 
-	if (!can_switch_online() || kt_land_absent(this) || kt_online_full(this))
+	if (!can_switch_online() || kt_land_absent(this))
 	{
 		on_failed_switch_online();
 		return;
 	}
 
+	// kt (#772 step 3): the frame's budget is asked once the object is in its radius - before, every offline object
+	// the round went over was turned away and kept as waiting. Turned away by the priority core the object keeps its
+	// client data (its state saved when it went offline, a corpse's pose): it only waits; without the core as before.
 	if (!can_switch_offline())
 	{
 		const float kt_distance = kt_static_distance(this, alife().graph().actor()->o_Position);
@@ -369,13 +476,31 @@ void CSE_ALifeDynamicObject::try_switch_online()
 			on_failed_switch_online();
 			return;
 		}
+		if (kt_online_full(this))
+		{
+			if (!kt_prio::active())
+				on_failed_switch_online();
+			return;
+		}
 		alife().switch_online(this);
 		return;
 	}
 
-	if (alife().graph().actor()->o_Position.distance_to(o_Position) > alife().online_distance())
+	const float kt_distance = alife().graph().actor()->o_Position.distance_to(o_Position);
+	if (kt_distance > alife().online_distance())
 	{
+		// kt (#772 step 4, #251): the ring ahead - a living one's models read before it comes
+		if (g_kt_chunk.active && kt_distance <= alife().online_distance() + kt_prio::g_settings.ahead_m &&
+		    kt_prio::collection_of(this) == kt_prio::living)
+			kt_prio::ahead(this);
 		on_failed_switch_online();
+		return;
+	}
+
+	if (kt_online_full(this))
+	{
+		if (!kt_prio::active())
+			on_failed_switch_online();
 		return;
 	}
 

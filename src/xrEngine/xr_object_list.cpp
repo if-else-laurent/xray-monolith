@@ -4,6 +4,7 @@
 
 #include "xrSheduler.h"
 #include "xr_object_list.h"
+#include "kt_priority.h" // kt (#772)
 #include "std_classes.h"
 
 #include "xr_object.h"
@@ -303,7 +304,49 @@ void CObjectList::ProcessDestroyQueueWhole()
 
 void CObjectList::ProcessDestroyQueue()
 {
+    // kt (#772 step 3): with the priority core leaving goes last, from what the frame's entering left (at least
+    // -kt_unload_min ms; -kt_destroy_budget, when set, is a fixed budget as before), the least important first
+    if (kt_prio::active())
+    {
+        kt_order_destroy_queue();
+        CTimer spent;
+        spent.Start();
+        const size_t before = destroy_queue.size();
+        ProcessDestroyQueueImpl(destroy_queue, g_kt_destroy_per_frame, kt_prio::unload_allowance());
+        kt_prio::unload_spent(spent.GetElapsed_sec() * 1000.f, u32(before > destroy_queue.size() ? before - destroy_queue.size() : 0));
+        return;
+    }
     ProcessDestroyQueueImpl(destroy_queue, g_kt_destroy_per_frame, g_kt_destroy_budget_ms);
+}
+
+// kt (#772 step 3): the destroy queue goes from its end, so the least important are put there: the same key as for
+// entering, the other way round (docs/world-priority.md 2.2). Ordered only when it will not all go in one batch.
+void CObjectList::kt_order_destroy_queue()
+{
+    if (!kt_prio::g_key_of || destroy_queue.size() <= 16)
+        return;
+    struct One
+    {
+        CObject* O;
+        kt_prio::Key key;
+    };
+    xr_vector<One> ones;
+    ones.reserve(destroy_queue.size());
+    for (CObject* O : destroy_queue)
+    {
+        kt_prio::Collection c = kt_prio::items;
+        kt_prio::Key key = 0;
+        kt_prio::g_key_of(O, c, key);
+        // the collections by their rank too: a squad's stalker stays after a box of the same nearness
+        u32 r = 0;
+        while (r < kt_prio::count && kt_prio::rank[r] != c)
+            ++r;
+        ones.push_back({O, key + kt_prio::Key(kt_prio::count - r) * 100000000000ull});
+    }
+    // the most important first, the least important at the end - they go first
+    std::stable_sort(ones.begin(), ones.end(), [](const One& a, const One& b) { return a.key > b.key; });
+    for (size_t i = 0; i < ones.size(); ++i)
+        destroy_queue[i] = ones[i].O;
 }
 
 void CObjectList::ProcessDestroyQueueImpl(Objects& queue, u32 cap, float budget_ms)

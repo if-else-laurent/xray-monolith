@@ -416,6 +416,10 @@ public:
 	virtual void model_Logging(BOOL bEnable) = 0;
 	virtual void models_Prefetch() = 0;
 	virtual void models_PrefetchOne(LPCSTR name, bool assert = true) = 0;
+	// kt (#772 step 4, #251): the textures of a model already in the pool are loaded ahead (they load on first draw,
+	// on the main thread, otherwise) until budget_ms are spent; 1 - all loaded, 0 - more next time, -1 - the model is
+	// not in the pool yet. Main thread. The renderers without it answer 1.
+	virtual int kt_textures_ahead(LPCSTR name, float budget_ms) { return 1; }
 	virtual void models_Clear(BOOL b_complete) = 0; 
 	virtual bool models_Exists(LPCSTR name) = 0;
 	

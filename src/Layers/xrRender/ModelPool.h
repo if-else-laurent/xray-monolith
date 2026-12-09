@@ -100,6 +100,7 @@ public:
 	void Prefetch_One(LPCSTR N, bool assert = true);
 	bool Exists(LPCSTR N);
 	bool Exists_kt(LPCSTR N); // kt (#467): in the pool or loaded, nothing read
+	int kt_textures_ahead(LPCSTR N, float budget_ms); // kt (#772, #251): IRender::kt_textures_ahead
 	void ClearPool(BOOL b_complete);
 
 	void dump();

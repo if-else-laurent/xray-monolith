@@ -86,6 +86,8 @@ public:
     void ProcessDestroyQueueImpl(Objects& queue, u32 cap = 0, float budget_ms = 0.f);
 	// kt (#771): an object still waiting in the destroy queue goes now (a new object of its id is being spawned)
 	bool kt_destroy_now(CObject* O);
+	// kt (#772 step 3): the least important at the queue's end (they go first)
+	void kt_order_destroy_queue();
     void ClearProcessDestroyQueueFromDevice();
 
 	void net_Register(CObject* O);

@@ -5,6 +5,7 @@
 #include "xrEngine/IGame_Persistent.h"
 #include "ParticlesObject.h"
 #include "Level.h"
+#include "kt_priority_game.h" // kt (#772 steps 3-4)
 #include "HUDManager.h"
 #include "xrServer.h"
 #include "NET_Queue.h"
@@ -595,6 +596,19 @@ void CLevel::ProcessPrefetchEvents(void* args)
             return;
         }
 
+        // kt (#772 step 4, #251): the models of the living in the ring ahead are read here, in the background, before
+        // they come online; their textures are then loaded by the main thread from the living's share
+        {
+            xr_vector<shared_str> kt_ahead;
+            if (kt_prio::ahead_take(kt_ahead))
+            {
+                PROF_EVENT("ProcessPrefetchEvents/kt_ahead");
+                for (const shared_str& model : kt_ahead)
+                    ::Render->models_PrefetchOne(model.c_str(), false);
+                kt_prio::ahead_read(kt_ahead);
+            }
+        }
+
         {
             xrSRWLockGuard g(prefetch_lock, true);
             if (prefetch_events->empty())
@@ -723,29 +737,9 @@ void CLevel::ProcessSpawnEvents()
         }
 	}
 
-	// kt: with the world keys the objects that come online at once - a neighbour taken in lets its land's
-	// objects out of kt_land_absent all in one frame - go a few per frame, by a budget of time
-	// (-kt_spawn_budget <ms>, 8 by default; 0 - all at once, as before). The rest wait in the queue.
-	CTimer kt_budget_timer;
-	kt_budget_timer.Start();
-	const float kt_budget = g_kt_chunk.active && !(Device.dwPrecacheFrame && g_kt_chunk.online_at_load > 0.f) ? g_kt_chunk.spawn_budget : 0.f;
-	for (u32 kt_at = 0; kt_at < events_to_process.size(); kt_at++)
+	// the body of one spawn (continue - return)
+	auto kt_spawn_one = [&](const NET_Event& E)
 	{
-		if (kt_budget > 0.f && kt_at > 0 && kt_budget_timer.GetElapsed_sec() * 1000.f > kt_budget)
-		{
-			g_kt_chunk.busy();
-			xrSRWLockGuard g(prefetch_lock);
-			auto& queue = spawn_events->queue;
-			queue.insert(queue.begin(), events_to_process.begin() + kt_at, events_to_process.end());
-			for (auto& kept : spawn_events_data_copy) spawn_events_data->emplace(kept.first, kept.second);
-			static u32 kt_deferred = 0;
-			const u32 n = ++kt_deferred;
-			if ((n & (n - 1)) == 0)
-				Msg("* [kt spawn] %u objects went online in %.0f ms, %u wait for the next frame (%u times so far)", kt_at,
-				    kt_budget_timer.GetElapsed_sec() * 1000.f, u32(events_to_process.size()) - kt_at, n);
-			break;
-		}
-		const auto& E = events_to_process[kt_at];
 		auto data = make_intrusive<ProcessNetPacket>();
 		u16 ID, dest, type;
 		NET_Packet& P = data->P;
@@ -779,7 +773,7 @@ void CLevel::ProcessSpawnEvents()
                 if (!obj)
                 {
                     if (spawn_antifreeze_debug) Msg("![ProcessSpawnEvents] object was in alife, but now is not, do not spawn, section %s, obj_id %d, parent_id %d, event_id %d", section.c_str(), obj_id, parent_id, dest);
-                    continue;
+                    return;
                 }
             }
         }
@@ -798,7 +792,7 @@ void CLevel::ProcessSpawnEvents()
                 const u32 n = ++kt_offline_spawns;
                 if ((n & (n - 1)) == 0)
                     Msg("* [kt spawn] %s (%d) went offline before its postponed spawn, not spawned (%u so far)", obj->name_replace(), obj_id, n);
-                continue;
+                return;
             }
         }
 
@@ -809,7 +803,7 @@ void CLevel::ProcessSpawnEvents()
 			if (!parent_obj || !parent_obj->m_bOnline)
 			{
 				if (spawn_antifreeze_debug) Msg("![ProcessSpawnEvents] parent object is not in alife, do not spawn, section %s, obj_id %d, parent_id %d, event_id %d", section.c_str(), obj_id, parent_id, dest);
-				continue;
+				return;
 			}
 		}
 
@@ -838,7 +832,7 @@ void CLevel::ProcessSpawnEvents()
 				if ((n & (n - 1)) == 0)
 					Msg("* [kt spawn] a postponed spawn of [%s] id %d, owner %d, left out: %s (server owner %d; %u so far)",
 					    section.c_str(), obj_id, parent_id, kt_stale, kt_item ? int(kt_item->ID_Parent) : -1, n);
-				continue;
+				return;
 			}
 		}
 		// kt (Anomaly, Monolith, #383): the same for an object without an owner - a second object of an id alive on the
@@ -854,7 +848,7 @@ void CLevel::ProcessSpawnEvents()
 				if ((n & (n - 1)) == 0)
 					Msg("* [kt spawn] a postponed spawn of [%s] id %d left out: its id is already on the client as [%s] (%u so far)",
 					    section.c_str(), obj_id, *kt_here->cName(), n);
-				continue;
+				return;
 			}
 		}
 
@@ -862,6 +856,219 @@ void CLevel::ProcessSpawnEvents()
 		u16 dummy16;
 		P.r_begin(dummy16);
 		cl_Process_Spawn(P);
+	};
+
+	// kt: with the world keys the objects that come online at once - a neighbour taken in lets its land's
+	// objects out of kt_land_absent all in one frame - go a few per frame, by a budget of time
+	// (-kt_spawn_budget <ms>, 8 by default; 0 - all at once, as before). The rest wait in the queue.
+	CTimer kt_budget_timer;
+	kt_budget_timer.Start();
+	const float kt_budget = g_kt_chunk.active && !(Device.dwPrecacheFrame && g_kt_chunk.online_at_load > 0.f) ? g_kt_chunk.spawn_budget : 0.f;
+	if (!kt_prio::active() || (Device.dwPrecacheFrame && g_kt_chunk.online_at_load > 0.f))
+	{
+	for (u32 kt_at = 0; kt_at < events_to_process.size(); kt_at++)
+	{
+		if (kt_budget > 0.f && kt_at > 0 && kt_budget_timer.GetElapsed_sec() * 1000.f > kt_budget)
+		{
+			g_kt_chunk.busy();
+			xrSRWLockGuard g(prefetch_lock);
+			auto& queue = spawn_events->queue;
+			queue.insert(queue.begin(), events_to_process.begin() + kt_at, events_to_process.end());
+			for (auto& kept : spawn_events_data_copy) spawn_events_data->emplace(kept.first, kept.second);
+			static u32 kt_deferred = 0;
+			const u32 n = ++kt_deferred;
+			if ((n & (n - 1)) == 0)
+				Msg("* [kt spawn] %u objects went online in %.0f ms, %u wait for the next frame (%u times so far)", kt_at,
+				    kt_budget_timer.GetElapsed_sec() * 1000.f, u32(events_to_process.size()) - kt_at, n);
+			break;
+		}
+		kt_spawn_one(events_to_process[kt_at]);
+	}
+	return;
+	}
+
+	// kt (#772 steps 3-4, the priority core): the spawns by collections and key. A head - an object without an owner,
+	// or one whose owner is online already - is judged by the budget of its collection; what it owns in this batch goes
+	// right after it, with it (the owner's things are its own: a stalker does not stand naked for frames). Heads go by
+	// the collections' rank, then by key, the most important first. Pass 1 - each collection by its share, pass 2 - what
+	// the frame has left; a collection's first head of the frame always goes (the dearest waits at most a frame), a
+	// dearer head than what is left of its collection waits while cheaper ones go (the section's cost, scripts
+	// included, kt_prio::cost). Mandatory heads go past the budget. What waits goes back to the queue's front, in order.
+	{
+		const u32 n = events_to_process.size();
+		struct KtOne
+		{
+			u16 obj, parent;
+			shared_str section;
+			int tier; // 2 - a spawn without an owner, 1 - with one, 0 - not a spawn
+			u32 head; // the index of its head in this batch (itself for a head); u32(-1) - not a spawn
+			kt_prio::Verdict v;
+		};
+		xr_vector<KtOne> ones(n);
+		xr_unordered_map<u16, u32> by_obj;
+		for (u32 i = 0; i < n; ++i)
+		{
+			KtOne& one = ones[i];
+			one.tier = GetSpawnEventPriority(events_to_process[i]);
+			one.head = u32(-1);
+			one.obj = one.parent = 0xffff;
+			if (events_to_process[i].ID != M_SPAWN)
+				continue;
+			NET_Packet P;
+			events_to_process[i].implication(P);
+			one.obj = GetSpawnInfo(P, one.parent, one.section);
+			by_obj[one.obj] = i;
+		}
+		for (u32 i = 0; i < n; ++i)
+		{
+			KtOne& one = ones[i];
+			if (events_to_process[i].ID != M_SPAWN)
+				continue;
+			// the head: up the owners within this batch
+			u32 h = i;
+			for (int depth = 0; depth < 8; ++depth)
+			{
+				auto up = by_obj.find(ones[h].parent);
+				if (ones[h].parent == 0xffff || up == by_obj.end() || up->second == h)
+					break;
+				h = up->second;
+			}
+			one.head = h;
+			if (h != i)
+				continue;
+			// a head is judged by itself, or by its owner already online
+			CSE_ALifeDynamicObject* o = ai().get_alife() ? ai().alife().objects().object(one.parent != 0xffff ? one.parent : one.obj, true) : nullptr;
+			if (o)
+				kt_prio::judge(o, one.v);
+			else
+			{
+				one.v.c = kt_prio::items;
+				one.v.key = 0;
+				one.v.mandatory = false;
+				one.v.hostile = false;
+				one.v.metres = 0.f;
+			}
+		}
+		// the heads in order; each followed by its own of this batch in the order they came; then what is no spawn
+		xr_vector<u32> heads;
+		for (u32 i = 0; i < n; ++i)
+			if (ones[i].head == i)
+				heads.push_back(i);
+		auto rank_of = [](kt_prio::Collection c) {
+			for (u32 r = 0; r < kt_prio::count; ++r)
+				if (kt_prio::rank[r] == c)
+					return r;
+			return u32(kt_prio::count);
+		};
+		std::stable_sort(heads.begin(), heads.end(), [&](u32 a, u32 b) {
+			if (ones[a].tier != ones[b].tier)
+				return ones[a].tier > ones[b].tier; // owners before things whose owner is online, as the antifreeze did
+			const u32 ra = rank_of(ones[a].v.c), rb = rank_of(ones[b].v.c);
+			return ra != rb ? ra < rb : ones[a].v.key > ones[b].v.key;
+		});
+		xr_unordered_map<u32, xr_vector<u32>> own;
+		for (u32 i = 0; i < n; ++i)
+			if (ones[i].head != u32(-1) && ones[i].head != i)
+				own[ones[i].head].push_back(i);
+
+		xr_vector<u32> later; // heads of pass 1 for pass 2
+		xr_vector<u32> waiting; // events back to the queue
+		xr_set<u16> waiting_ids; // objects that wait: their events wait too
+		CTimer frame_timer;
+		frame_timer.Start();
+		for (int pass = 1; pass <= 2; ++pass)
+		{
+			const xr_vector<u32>& list = pass == 1 ? heads : later;
+			for (u32 k = 0; k < list.size(); ++k)
+			{
+				const u32 h = list[k];
+				const KtOne& head = ones[h];
+				const kt_prio::Collection c = head.v.c;
+				const float left = kt_prio::allowance(c, pass);
+				const float dear = kt_prio::cost(head.section);
+				const bool first = pass == 1 && kt_prio::account().n[c] == 0 && left > 0.f;
+				const bool go = head.v.mandatory || first || (left > 0.f && dear <= left);
+				if (!go)
+				{
+					if (pass == 1)
+						later.push_back(h);
+					else
+					{
+						waiting.push_back(h);
+						waiting_ids.insert(head.obj);
+						auto mine = own.find(h);
+						if (mine != own.end())
+							for (u32 j : mine->second)
+							{
+								waiting.push_back(j);
+								waiting_ids.insert(ones[j].obj);
+							}
+						kt_prio::deferred(c);
+					}
+					continue;
+				}
+				if (head.v.mandatory)
+					kt_prio::mandatory_one();
+				CTimer one_timer;
+				one_timer.Start();
+				kt_spawn_one(events_to_process[h]);
+				const float head_ms = one_timer.GetElapsed_sec() * 1000.f;
+				auto mine = own.find(h);
+				if (mine != own.end())
+					for (u32 j : mine->second)
+						kt_spawn_one(events_to_process[j]);
+				const float ms = one_timer.GetElapsed_sec() * 1000.f;
+				kt_prio::spend(c, ms);
+				if (CObject* spawned = head.parent == 0xffff ? Objects.net_Find(head.obj) : nullptr)
+				{
+					if (!spawned->getDestroy())
+					{
+						kt_prio::cost_seen(head.section, ms); // with its things: what taking it costs a frame
+						kt_prio::remember(head.obj, head.v);
+						if (ai().get_alife())
+							kt_prio::appeared(head.obj, ai().alife().objects().object(head.obj, true), head_ms);
+					}
+				}
+				else if (head.parent != 0xffff)
+					kt_prio::remember(head.obj, head.v);
+				if (mine != own.end())
+					for (u32 j : mine->second)
+						kt_prio::remember(ones[j].obj, head.v);
+			}
+		}
+		// what is no spawn: in its order, after the spawns; one for an object that waits waits with it
+		for (u32 i = 0; i < n; ++i)
+		{
+			if (ones[i].head != u32(-1))
+				continue;
+			if (waiting_ids.count(events_to_process[i].destination))
+			{
+				waiting.push_back(i);
+				continue;
+			}
+			kt_spawn_one(events_to_process[i]);
+		}
+		if (!waiting.empty())
+		{
+			g_kt_chunk.busy();
+			std::sort(waiting.begin(), waiting.end()); // the order they came in; the sort puts them right next frame
+			xrSRWLockGuard g(prefetch_lock);
+			auto& queue = spawn_events->queue;
+			xr_vector<NET_Event> back;
+			back.reserve(waiting.size());
+			for (u32 i : waiting)
+				back.push_back(events_to_process[i]);
+			queue.insert(queue.begin(), back.begin(), back.end());
+			// the prefetch data of those that wait goes back with them (kt_spawn_one erases what it took)
+			for (auto& kept : spawn_events_data_copy)
+				if (waiting_ids.count(kept.first))
+					spawn_events_data->emplace(kept.first, kept.second);
+			static u32 kt_deferred = 0;
+			const u32 nd = ++kt_deferred;
+			if ((nd & (nd - 1)) == 0)
+				Msg("* [kt prio] spawns: %u of %u wait for the next frame after %.1f ms (%u times so far)", u32(waiting.size()), n,
+				    frame_timer.GetElapsed_sec() * 1000.f, nd);
+		}
 	}
 }
 #endif
@@ -1272,6 +1479,16 @@ void CLevel::OnFrame()
 		{
 			SortSpawnEventsQueue();
 			ProcessSpawnEvents();
+		}
+		// kt (#772 step 4, #251): after the spawns, every frame - the textures of the models read ahead, from what the
+		// frame left the living; the prefetch thread woken for the models asked (the main thread: its signal lives as
+		// long as the level); the 60 s account
+		if (kt_prio::active())
+		{
+			kt_prio::ahead_textures(kt_prio::allowance(kt_prio::living, 1)); // its own share: the textures never take the whole frame
+			if (kt_prio::ahead_waiting())
+				unpausePrefetchThreadSignal();
+			kt_prio::report();
 		}
 	}
 #endif

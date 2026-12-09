@@ -7784,6 +7784,9 @@
     <ClCompile Include="alife_dynamic_object.cpp">
       <Filter>AI\ALife\server_entities\dynamic_object</Filter>
     </ClCompile>
+    <ClCompile Include="kt_priority_game.cpp">
+      <Filter>AI\ALife\server_entities\dynamic_object</Filter>
+    </ClCompile>
     <ClCompile Include="alife_human_abstract.cpp">
       <Filter>AI\ALife\server_entities\human</Filter>
     </ClCompile>

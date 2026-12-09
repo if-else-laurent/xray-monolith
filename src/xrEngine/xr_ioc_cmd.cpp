@@ -1074,6 +1074,9 @@ void CCC_Register()
 	// kt (#772): the destroy queue stops in a frame once so many ms are spent, a batch at least (0 - no limit);
 	// the key -kt_destroy_budget sets it at start
 	CMD4(CCC_Float, "kt_destroy_budget", &g_kt_destroy_budget_ms, 0.f, 1000.f);
+	// kt (#772 step 3): the priority core - one frame budget and the collections' shares (kt_priority.cpp)
+	void kt_priority_commands();
+	kt_priority_commands();
 	CMD1(CCC_SaveCFG, "cfg_save");
 	CMD1(CCC_LoadCFG, "cfg_load");
 

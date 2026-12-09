@@ -246,6 +246,9 @@
     <ClInclude Include="xr_object_list.h">
       <Filter>Game API\Objects</Filter>
     </ClInclude>
+    <ClInclude Include="kt_priority.h">
+      <Filter>Game API\Objects</Filter>
+    </ClInclude>
     <ClInclude Include="CustomHUD.h">
       <Filter>Game API\HUD</Filter>
     </ClInclude>
@@ -550,6 +553,9 @@
       <Filter>Game API\Objects</Filter>
     </ClCompile>
     <ClCompile Include="xr_object_list.cpp">
+      <Filter>Game API\Objects</Filter>
+    </ClCompile>
+    <ClCompile Include="kt_priority.cpp">
       <Filter>Game API\Objects</Filter>
     </ClCompile>
     <ClCompile Include="CustomHUD.cpp">
