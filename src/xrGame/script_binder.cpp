@@ -208,7 +208,12 @@ void CScriptBinder::shedule_Update(u32 time_delta)
 	{
 		try
 		{
+			// kt (#791): the scripts' share of the scheduler's update (the journal's sched_lua)
+			const bool kt_on = g_kt_frame.counting() && g_kt_frame.main_thread;
+			CTimer kt_timer;
+			if (kt_on) kt_timer.Start();
 			m_object->shedule_Update(time_delta);
+			if (kt_on) g_kt_frame.sched_lua_ms += kt_timer.GetElapsed_sec() * 1000.f;
 		}
 		catch (...)
 		{

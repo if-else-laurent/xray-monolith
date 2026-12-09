@@ -104,9 +104,9 @@ void kt_journal_open()
 		return;
 	}
 	string4096 head;
-	xr_sprintf(head, "# kt frame journal 3 (#685, #744, #745, #747, #762, #771); started %04u-%02u-%02u %02u:%02u:%02u; keys %s\n"
+	xr_sprintf(head, "# kt frame journal 3 (#685, #744, #745, #747, #762, #771, #791); started %04u-%02u-%02u %02u:%02u:%02u; keys %s\n"
 	                 "frame,t,dt,present_dt,logic,render,present,limit,wait,stream,server,spawn,spawn_n,offline_n,destroy_ms,destroy_n,models,textures,lua_gc,"
-	                 "gt_hud,gt_sound,gt_sheduler,gt_parallel,gt_alife,gt_script_gc,gt_mt,gt_gc,gc_steps,lua_mb,objects,lights_s,lights_u,gpu,gpu_lag,shaders,shader_ms,lua_kb,gc_max,x,y,z,state,marks,note,spawn_what,texture_what,model_what,shader_what\n",
+	                 "gt_hud,gt_sound,gt_sheduler,gt_parallel,gt_alife,gt_script_gc,gt_mt,gt_gc,gc_steps,lua_mb,objects,lights_s,lights_u,gpu,gpu_lag,shaders,shader_ms,lua_kb,gc_max,x,y,z,state,marks,note,spawn_what,texture_what,model_what,shader_what,sched_n,sched_ms,sched_lua,sched_reg,sched_what,sched_classes\n",
 	           t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, Core.Params);
 	fwrite(head, 1, xr_strlen(head), kt_journal.file);
 	fflush(kt_journal.file);
@@ -256,6 +256,35 @@ ENGINE_API void kt_journal_frame(float frame_ms, bool paused, bool menu, bool lo
 		for (const char* c = w.name; *c; c++) line += (*c == ',' || *c == '\n' || *c == '\r' || *c == ' ') ? '_' : *c;
 		xr_sprintf(b, " %.1f", w.ms);
 		line += b;
+	}
+	// kt (#791): the scheduler's update by objects - count, ms, ms of the binders' scripts, of the registration queue,
+	// the dearest object "class:section ms" and the classes "class ms/n" by ms, ';' between them
+	xr_sprintf(b, ",%u,", C.sched_n);
+	line += b;
+	kt_num(line, C.sched_ms); // kt_num ends each with ','
+	kt_num(line, C.sched_lua_ms);
+	kt_num(line, C.sched_reg_ms);
+	if (C.sched_worst[0])
+	{
+		for (const char* c = C.sched_worst; *c; c++) line += (*c == ',' || *c == '\n' || *c == '\r' || *c == ' ') ? '_' : *c;
+		xr_sprintf(b, " %.1f", C.sched_worst_ms);
+		line += b;
+	}
+	line += ',';
+	{
+		int order[KtFrameCost::sched_slots], n = 0;
+		for (int i = 0; i < KtFrameCost::sched_slots && C.sched_class[i]; i++) order[n++] = i;
+		std::sort(order, order + n, [&C](int a, int b) { return C.sched_class_ms[a] > C.sched_class_ms[b]; });
+		for (int k = 0; k < n && k < 8; k++)
+		{
+			const int i = order[k];
+			if (k) line += ';';
+			const char* name = C.sched_class[i];
+			if (!strncmp(name, "class ", 6)) name += 6;
+			for (const char* c = name; *c; c++) line += (*c == ',' || *c == ';' || *c == ' ' || *c == '\n') ? '_' : *c;
+			xr_sprintf(b, " %.2f/%u", C.sched_class_ms[i], C.sched_class_n[i]);
+			line += b;
+		}
 	}
 	line += '\n';
 	kt_journal.front += line;

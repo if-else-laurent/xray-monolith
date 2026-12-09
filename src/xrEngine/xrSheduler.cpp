@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "xrSheduler.h"
 #include "xr_object.h"
+#include "IGame_Level.h"
+#include <typeinfo>
 
 #include "../xrCore/profiler.h"
 
@@ -404,7 +406,27 @@ void CSheduler::ProcessStep()
 			u32 dwUpdate = dwMin + iFloor(float(dwMax - dwMin) * scale);
 			clamp(dwUpdate, u32(_max(dwMin, u32(20))), dwMax);
 
+			// kt (#791): the journal's scheduler columns - whose updates this step went on, by class
+			const bool kt_on = g_kt_frame.counting() && g_kt_frame.main_thread;
+			const char* kt_class = kt_on ? typeid(*T.Object).name() : nullptr;
+			CTimer kt_timer;
+			if (kt_on) kt_timer.Start();
+
 			T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(_max(u32(T.Object->shedule.t_max), u32(1000)))));
+
+			if (kt_on)
+			{
+				const float kt_ms = kt_timer.GetElapsed_sec() * 1000.f;
+				g_kt_frame.sched_add(kt_class, kt_ms);
+				if (kt_ms > g_kt_frame.sched_worst_ms)
+				{
+					string128 what;
+					CObject* O = dynamic_cast<CObject*>(T.Object);
+					xr_sprintf(what, "%s:%s", strncmp(kt_class, "class ", 6) ? kt_class : kt_class + 6,
+					           O ? O->cNameSect().c_str() : T.Object->shedule_Name().c_str());
+					g_kt_frame.worst(kt_ms, g_kt_frame.sched_worst_ms, g_kt_frame.sched_worst, sizeof(g_kt_frame.sched_worst), what);
+				}
+			}
 
 			// Fill item structure
 			Item TNext;
@@ -543,7 +565,14 @@ void CSheduler::UpdateFinalize()
 	Device.Statistic->fShedulerLoad = psShedulerCurrent;
 
 	// Finalize
-	internal_Registration();
+	{
+		// kt (#791): the registration queue's share of gt_sheduler
+		const bool kt_on = g_kt_frame.counting() && g_kt_frame.main_thread;
+		CTimer kt_timer;
+		if (kt_on) kt_timer.Start();
+		internal_Registration();
+		if (kt_on) g_kt_frame.sched_reg_ms += kt_timer.GetElapsed_sec() * 1000.f;
+	}
 	Device.Statistic->Sheduler.End();
 }
 
