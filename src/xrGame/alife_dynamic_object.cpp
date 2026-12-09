@@ -283,9 +283,15 @@ bool kt_online_full(const CSE_ALifeDynamicObject* object)
 // online first, the living before things and the near before the far (kt_online_first). At most 4096 kept; an id
 // that is no longer an offline object of the player's level is dropped.
 static xr_vector<ALife::_OBJECT_ID> kt_waiting;
+static xr_set<ALife::_OBJECT_ID> kt_waiting_set;
+void kt_online_forget() // a new A-Life or a load: the ids kept name nothing of it
+{
+	kt_waiting.clear();
+	kt_waiting_set.clear();
+}
 void kt_online_wait(ALife::_OBJECT_ID id)
 {
-	if (kt_waiting.size() < 4096 && std::find(kt_waiting.begin(), kt_waiting.end(), id) == kt_waiting.end())
+	if (kt_waiting.size() < 4096 && kt_waiting_set.insert(id).second) // a set, not a search of up to 4096 a refusal
 		kt_waiting.push_back(id);
 }
 static bool kt_living(CSE_ALifeDynamicObject* o)
@@ -298,8 +304,8 @@ void kt_online_first(CALifeSwitchManager& manager)
 		return;
 	xr_vector<ALife::_OBJECT_ID> ids;
 	ids.swap(kt_waiting);
+	kt_waiting_set.clear();
 	const Fvector& actor = ai().alife().graph().actor()->o_Position;
-	const GameGraph::_LEVEL_ID level = ai().alife().graph().level().level_id();
 	struct Item
 	{
 		CSE_ALifeDynamicObject* o;
@@ -309,9 +315,14 @@ void kt_online_first(CALifeSwitchManager& manager)
 	items.reserve(ids.size());
 	for (const ALife::_OBJECT_ID id : ids)
 	{
-		CSE_ALifeDynamicObject* o = ai().alife().objects().object(id, true);
-		if (!o || o->m_bOnline || o->ID_Parent != 0xffff ||
-		    ai().game_graph().vertex(o->m_tGraphID)->level_id() != level)
+		// kt (engine-contract 09.12): the level registry - the set the ordinary round goes over, so the actor's level
+		// only, with a valid vertex - not all objects (an id kept from before a load could be another object now, a
+		// member of a squad among them: it would go online alone, #206). A member of a squad is left to its squad.
+		CSE_ALifeDynamicObject* o = ai().alife().graph().level().object(id, true);
+		if (!o || o->m_bOnline || o->ID_Parent != 0xffff)
+			continue;
+		CSE_ALifeMonsterAbstract* monster = smart_cast<CSE_ALifeMonsterAbstract*>(o);
+		if (monster && monster->m_group_id != 0xffff)
 			continue;
 		// the key: the living first (a class of their own), then by distance
 		items.push_back({o, (kt_living(o) ? 0.f : 1.e6f) + actor.distance_to(o->o_Position)});
