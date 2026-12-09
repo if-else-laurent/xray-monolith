@@ -284,5 +284,10 @@ void export_classes	(lua_State *L)
 	CWeaponStatMgun::script_register(L);
 #endif
 
+	// kt (#784, Anomaly/GAMMA/Monolith): one Lua object per instance (detail/instance_cache.hpp). game_object: dropped
+	// in CGameObject::net_Destroy; alife(): in CALifeSimulator::destroy; device(): the engine's one Device, never dies.
+	::luabind::detail::enable_instance_cache<CScriptGameObject>(L);
+	::luabind::detail::enable_instance_cache<CALifeSimulator>(L);
+	::luabind::detail::enable_instance_cache<CRenderDevice>(L);
 #endif
 }

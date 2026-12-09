@@ -34,6 +34,7 @@
 #include <luabind/detail/class_registry.hpp>
 #include <luabind/detail/class_cache.hpp>
 #include <luabind/detail/implicit_cast.hpp>
+#include <luabind/detail/instance_cache.hpp>
 
 #include <sm_boost/typelist.hpp>
 
@@ -666,6 +667,10 @@ namespace luabind { namespace detail
 			// trying to use an unregistered type
 			assert(crep && "you are trying to use an unregistered type");
 
+			// kt (#784): the object's one wrapper, if its class keeps one (detail/instance_cache.hpp)
+			if (push_cached_instance(L, crep, ptr))
+				return;
+
 			// create the struct to hold the object
 			void* obj = lua_newuserdata(L, sizeof(object_rep));
 			//new(obj) object_rep(ptr, crep, object_rep::owner, destructor_s<T>::apply);
@@ -674,6 +679,9 @@ namespace luabind { namespace detail
 			// set the meta table
 			detail::getref(L, crep->metatable_ref());
 			lua_setmetatable(L, -2);
+
+			kt_note_push(crep, kt_push_ref);
+			store_cached_instance(L, crep, ptr);
 
 //			make_instance(L, ptr, (pointer_holder<T, T*>*)0);
 		}
@@ -916,6 +924,8 @@ namespace luabind { namespace detail
 			// set the meta table
 			detail::getref(L, crep->metatable_ref());
 			lua_setmetatable(L, -2);
+
+			kt_note_push(crep, kt_push_ref); // kt (#784): counted, not cached (a constant wrapper)
 		}
 	};
 
@@ -976,6 +986,10 @@ namespace luabind { namespace detail
 
 			T* ptr = &ref;
 
+			// kt (#784): the object's one wrapper, if its class keeps one (detail/instance_cache.hpp)
+			if (push_cached_instance(L, crep, ptr))
+				return;
+
 			// create the struct to hold the object
 			void* obj = lua_newuserdata(L, sizeof(object_rep));
 			assert(obj && "internal error, please report");
@@ -984,6 +998,9 @@ namespace luabind { namespace detail
 			// set the meta table
 			detail::getref(L, crep->metatable_ref());
 			lua_setmetatable(L, -2);
+
+			kt_note_push(crep, kt_push_ref);
+			store_cached_instance(L, crep, ptr);
 		}
 	};
 
@@ -1037,6 +1054,8 @@ namespace luabind { namespace detail
 			// set the meta table
 			detail::getref(L, crep->metatable_ref());
 			lua_setmetatable(L, -2);
+
+			kt_note_push(crep, kt_push_ref); // kt (#784): counted, not cached (a constant wrapper)
 		}
 	};
 

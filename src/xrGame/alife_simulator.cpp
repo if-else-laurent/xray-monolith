@@ -99,6 +99,8 @@ void CALifeSimulator::destroy()
 	//	validate					();
 	CALifeUpdateManager::destroy();
 	VERIFY(ai().get_alife());
+	// kt (#784, Anomaly/GAMMA/Monolith): alife() hands out one Lua object for the simulator; forgotten as it goes
+	::luabind::detail::drop_cached_instance(ai().script_engine().lua(), this);
 	ai().set_alife(0);
 }
 
