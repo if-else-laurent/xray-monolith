@@ -565,13 +565,39 @@ void lj_gc_freeall(global_State *g)
 
 /* -- Collector ----------------------------------------------------------- */
 
+/* kt (Anomaly/GAMMA/Monolith, #762): what the atomic phase went on - the engine reads it after a step and logs a
+** long one. us[]: 0 upvalues and left-overs, 1 roots again, 2 the 2nd chance list (grayagain), 3 userdata separated
+** for finalizers (lj_gc_separateudata walks every userdata, dead or alive), 4 their marks, 5 weak tables cleared;
+** n[]: 0 userdata walked, 1 of them to finalize, 2 bytes traversed in grayagain, 3 weak tables. seq grows by one an
+** atomic phase. Costs a dozen clock reads a GC cycle. */
+#if LJ_TARGET_WINDOWS
+__declspec(dllimport) int __stdcall QueryPerformanceCounter(long long *c);
+__declspec(dllimport) int __stdcall QueryPerformanceFrequency(long long *f);
+static double kt_clock_us(void)
+{
+  static double per_us = 0;
+  long long c;
+  if (per_us == 0) { long long f; QueryPerformanceFrequency(&f); per_us = (double)f / 1e6; }
+  QueryPerformanceCounter(&c);
+  return (double)c / per_us;
+}
+#else
+static double kt_clock_us(void) { return 0; }
+#endif
+LJ_DATADEF double kt_lj_atomic_us[6];
+LJ_DATADEF unsigned long long kt_lj_atomic_n[4];
+LJ_DATADEF volatile long kt_lj_atomic_seq;
+
 /* Atomic part of the GC cycle, transitioning from mark to sweep phase. */
 static void atomic(global_State *g, lua_State *L)
 {
   size_t udsize;
+  double t0 = kt_clock_us(), t1;
+  GCobj *kt_o;
 
   gc_mark_uv(g);  /* Need to remark open upvalues (the thread may be dead). */
   gc_propagate_gray(g);  /* Propagate any left-overs. */
+  t1 = kt_clock_us(); kt_lj_atomic_us[0] = t1 - t0; t0 = t1;
 
   setgcrefr(g->gc.gray, g->gc.weak);  /* Empty the list of weak tables. */
   setgcrefnull(g->gc.weak);
@@ -580,17 +606,30 @@ static void atomic(global_State *g, lua_State *L)
   gc_traverse_curtrace(g);  /* Traverse current trace. */
   gc_mark_gcroot(g);  /* Mark GC roots (again). */
   gc_propagate_gray(g);  /* Propagate all of the above. */
+  t1 = kt_clock_us(); kt_lj_atomic_us[1] = t1 - t0; t0 = t1;
 
   setgcrefr(g->gc.gray, g->gc.grayagain);  /* Empty the 2nd chance list. */
   setgcrefnull(g->gc.grayagain);
-  gc_propagate_gray(g);  /* Propagate it. */
+  kt_lj_atomic_n[2] = gc_propagate_gray(g);  /* Propagate it. */
+  t1 = kt_clock_us(); kt_lj_atomic_us[2] = t1 - t0; t0 = t1;
 
+  kt_lj_atomic_n[0] = 0;
+  for (kt_o = gcref(mainthread(g)->nextgc); kt_o; kt_o = gcref(kt_o->gch.nextgc))
+    kt_lj_atomic_n[0]++;
   udsize = lj_gc_separateudata(g, 0);  /* Separate userdata to be finalized. */
+  kt_lj_atomic_n[1] = udsize;
+  t1 = kt_clock_us(); kt_lj_atomic_us[3] = t1 - t0; t0 = t1;
   gc_mark_mmudata(g);  /* Mark them. */
   udsize += gc_propagate_gray(g);  /* And propagate the marks. */
+  t1 = kt_clock_us(); kt_lj_atomic_us[4] = t1 - t0; t0 = t1;
 
   /* All marking done, clear weak tables. */
+  kt_lj_atomic_n[3] = 0;
+  for (kt_o = gcref(g->gc.weak); kt_o; kt_o = gcref(gco2tab(kt_o)->gclist))
+    kt_lj_atomic_n[3]++;
   gc_clearweak(gcref(g->gc.weak));
+  t1 = kt_clock_us(); kt_lj_atomic_us[5] = t1 - t0;
+  kt_lj_atomic_seq++;
 
   /* Prepare for sweep phase. */
   g->gc.currentwhite = (uint8_t)otherwhite(g);  /* Flip current white. */

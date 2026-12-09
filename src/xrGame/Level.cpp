@@ -1447,9 +1447,126 @@ void CLevel::script_gc()
 		PROF_EVENT("CLevel::script_gc");
 		KtFrameScope kt_cost(KtFrameCost::lua_gc);
 		KtGameScope kt_game_cost(KtFrameCost::gt_script_gc); // when it runs in seqParallel
-		lua_gc(ai().script_engine().lua(), LUA_GCSTEP, psLUA_GCSTEP);
+		kt_lua_gc_step(ai().script_engine().lua(), psLUA_GCSTEP);
 	}
 	
+}
+
+// kt (Anomaly/GAMMA/Monolith, #762): lua_gc(LUA_GCSTEP) in the collector's pause starts a new cycle at once, whatever
+// the threshold: the parallel steps (up to lua_parallel_gc_call_amount a frame) and script_gc ran the cycles back to
+// back - one in 17-27 frames in the user's GAMMA (07.12, 60-75 MB heap), and the atomic phase of each, which LuaJIT
+// cannot split, held the game thread ~30 ms while the main thread waited for it: half of all stutters, ~1.8 a second.
+// Now the engine steps the collector only when a cycle is on or the heap has reached LuaJIT's own threshold (pause,
+// 200 % of the heap left after the last cycle): the work of a cycle is the same, the cycles - and their atomic phases -
+// as rare as the scripts' allocation makes them. lua_gc_pace 0 - the old way. Returns lua_gc's answer, or 2 when it
+// did not step.
+BOOL psLua_GCPace = FALSE; // 08.12 A/B (#764): pace 1 leaves fewer but 50-100 ms freezes - off until the user compares by hand
+// kt (#762): LuaJIT's account of its last atomic phase (lj_gc.c atomic): a line in the log for each one over 10 ms -
+// which part of it held the thread and how many userdata it walked
+extern "C" double kt_lj_atomic_us[6];
+extern "C" unsigned long long kt_lj_atomic_n[4];
+extern "C" volatile long kt_lj_atomic_seq;
+// kt (#762): where the scripts make their userdata - console lua_udata_sample <N>: every N-th one is put down to the
+// first Lua line of its stack with its caller ("file:line < file:line"); every 60 s the top 20 go to the log as
+// [kt udata] lines with the count of all userdata a second. The scripts' own vector(), luabind objects and the like:
+// each is walked by every atomic phase of the GC until swept, and finalized one by one.
+int psLua_UdataSample = 0;
+extern "C" void (*kt_lj_udata_hook)(lua_State* L);
+extern "C" unsigned int kt_lj_udata_every;
+extern "C" unsigned long long kt_lj_udata_total;
+static xr_map<xr_string, u32> kt_udata_sites;
+static xrCriticalSection kt_udata_lock;
+static void kt_udata_site(lua_State* L)
+{
+	string512 key;
+	key[0] = 0;
+	int found = 0;
+	lua_Debug ar;
+	for (int level = 0; level < 12 && found < 2 && lua_getstack(L, level, &ar); ++level)
+	{
+		if (!lua_getinfo(L, "Sl", &ar) || ar.currentline < 0)
+			continue;
+		string256 one;
+		xr_sprintf(one, "%s%s:%d", found ? " < " : "", ar.short_src, ar.currentline);
+		xr_strcat(key, one);
+		++found;
+	}
+	if (!found)
+		xr_strcpy(key, "(no Lua frame)");
+	xrCriticalSection::raii guard(&kt_udata_lock);
+	++kt_udata_sites[key];
+}
+static void kt_udata_report()
+{
+	kt_lj_udata_every = u32(psLua_UdataSample);
+	kt_lj_udata_hook = psLua_UdataSample ? &kt_udata_site : nullptr;
+	static u32 next_ms = 0;
+	static unsigned long long total_before = 0;
+	const u32 now = Device.dwTimeGlobal;
+	if (!psLua_UdataSample)
+	{
+		next_ms = 0;
+		return;
+	}
+	if (!next_ms)
+	{
+		next_ms = now + 60000;
+		total_before = kt_lj_udata_total;
+		kt_udata_sites.clear();
+		return;
+	}
+	if (now < next_ms)
+		return;
+	xr_vector<std::pair<u32, xr_string>> top;
+	xrCriticalSection::raii guard(&kt_udata_lock);
+	for (const auto& kv : kt_udata_sites)
+		top.emplace_back(kv.second, kv.first);
+	std::sort(top.begin(), top.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+	Msg("[kt udata] %.0f userdata a second over %.0f s, sampled 1 in %d, %u sites; top:",
+	    double(kt_lj_udata_total - total_before) / ((now - next_ms + 60000) / 1000.), (now - next_ms + 60000) / 1000., psLua_UdataSample,
+	    u32(kt_udata_sites.size()));
+	for (size_t i = 0; i < top.size() && i < 20; ++i)
+		Msg("[kt udata] %6u x%d  %s", top[i].first, psLua_UdataSample, top[i].second.c_str());
+	kt_udata_sites.clear();
+	total_before = kt_lj_udata_total;
+	next_ms = now + 60000;
+}
+static void kt_lua_gc_atomic_log(lua_State* L)
+{
+	kt_udata_report();
+	static long seen = 0;
+	if (kt_lj_atomic_seq == seen)
+		return;
+	seen = kt_lj_atomic_seq;
+	const double* us = kt_lj_atomic_us;
+	const double total = us[0] + us[1] + us[2] + us[3] + us[4] + us[5];
+	if (total < 10000.)
+		return;
+	Msg("[kt gc atomic] %.1f ms: left-overs %.1f, roots %.1f, grayagain %.1f (%llu KB), userdata %.1f (%llu walked, %llu KB to "
+	    "finalize), their marks %.1f, weak %.1f (%llu tables); heap %d KB, pace %d, frame %u",
+	    total / 1000., us[0] / 1000., us[1] / 1000., us[2] / 1000., kt_lj_atomic_n[2] >> 10, us[3] / 1000., kt_lj_atomic_n[0],
+	    kt_lj_atomic_n[1] >> 10, us[4] / 1000., us[5] / 1000., kt_lj_atomic_n[3], lua_gc(L, LUA_GCCOUNT, 0), psLua_GCPace,
+	    Device.dwFrame);
+}
+int CLevel::kt_lua_gc_step(lua_State* L, int data)
+{
+	enum { pause = 0, atomic = 2 }; // LuaJIT's GCSpause, GCSatomic
+	const int before = lua_gc(L, LUA_GCKTSTATE, 0);
+	if (psLua_GCPace && before == (pause | 16))
+	{
+		kt_lua_gc_atomic_log(L); // an atomic phase run by an allocation's own step (lj_gc_check)
+		return 2;
+	}
+	const double from = kt_journal_now();
+	const int res = lua_gc(L, LUA_GCSTEP, data);
+	const float ms = float(kt_journal_now() - from);
+	if (ms > g_kt_frame.gc_step_max_ms)
+		g_kt_frame.gc_step_max_ms = ms;
+	const int after = lua_gc(L, LUA_GCKTSTATE, 0) & 15;
+	if ((before & 15) <= atomic && (after > atomic || res == 1)) // from the pause res 1 needs the atomic phase too
+		g_kt_frame.mark(KtFrameCost::m_gc_atomic); // this step went through the atomic phase
+	kt_lua_gc_atomic_log(L);
+	return res;
 }
 
 // demonized: bind LuaGC call to be available in device.cpp
@@ -1465,7 +1582,7 @@ bool CLevel::Load(u32 dwNum)
 // demonized: called from Device, via Device.LuaGC pointer
 int CLevel::LuaGC()
 {
-    return lua_gc(ai().script_engine().lua(), LUA_GCSTEP, psLua_ParallelGCStep);
+    return kt_lua_gc_step(ai().script_engine().lua(), psLua_ParallelGCStep); // kt (#762): 2 - not stepped
 }
 void CLevel::LuaGCDebug()
 {
