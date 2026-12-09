@@ -458,7 +458,8 @@ struct ENGINE_API KtFrameCost
 	// kt (#747): the dearest texture and model read on the main thread this frame
 	float texture_worst_ms, model_worst_ms;
 	string128 texture_worst, model_worst;
-	// kt (#791): what the scheduler's update (CSheduler::ProcessStep, gt_sheduler) went on - objects updated, ms in the
+	// kt (#791): what the scheduler's update (CSheduler::ProcessStep, gt_sheduler) went on - only for the frame journal
+	// (`journal`; the [kt frame] lines of -kt_frame_log do not print it) - objects updated, ms in the
 	// scripts' binders (CScriptBinder::shedule_Update, inside the objects' ms), ms of the registration queue, the
 	// dearest object (class:section) and the classes by ms. Written by the thread that runs the scheduler (the game
 	// thread with mt_Scheduler) before the main thread's wait, like gt_ms; read and reset on the main thread after it.
@@ -491,7 +492,9 @@ struct ENGINE_API KtFrameCost
 				return;
 			}
 		}
-		sched_class_ms[sched_slots - 1] += t; // more classes than slots in a frame: the last one takes the rest
+		// more classes than slots in a frame: the last slot takes the rest, named so
+		sched_class[sched_slots - 1] = "other";
+		sched_class_ms[sched_slots - 1] += t;
 		sched_class_n[sched_slots - 1]++;
 	}
 	void worst(float ms, float& worst_ms, char* name, size_t size, LPCSTR what)
@@ -557,7 +560,7 @@ struct KtStalkerScope
 	float* slot;
 	CTimer timer;
 	KtStalkerScope(KtFrameCost::StalkerPart p)
-		: slot(g_kt_frame.counting() && g_kt_frame.sched_step_thread == GetCurrentThreadId() ? &g_kt_frame.stalker_ms[p] : nullptr)
+		: slot(g_kt_frame.journal && g_kt_frame.sched_step_thread == GetCurrentThreadId() ? &g_kt_frame.stalker_ms[p] : nullptr)
 	{
 		if (slot) timer.Start();
 	}

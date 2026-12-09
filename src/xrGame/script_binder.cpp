@@ -211,7 +211,7 @@ void CScriptBinder::shedule_Update(u32 time_delta)
 			// kt (#791): the scripts' share of the scheduler's update (the journal's sched_lua) and of the realtime
 			// objects' (rt_lua: the actor's binder); a call from anywhere else is not counted
 			float* kt_slot = nullptr;
-			if (g_kt_frame.counting())
+			if (g_kt_frame.journal)
 			{
 				const DWORD me = GetCurrentThreadId();
 				kt_slot = g_kt_frame.sched_step_thread == me ? &g_kt_frame.sched_lua_ms

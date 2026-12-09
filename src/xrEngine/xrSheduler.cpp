@@ -408,7 +408,7 @@ void CSheduler::ProcessStep()
 			clamp(dwUpdate, u32(_max(dwMin, u32(20))), dwMax);
 
 			// kt (#791): the journal's scheduler columns - whose updates this step went on, by class
-			const bool kt_on = g_kt_frame.counting() && g_kt_frame.main_thread;
+			const bool kt_on = g_kt_frame.journal && g_kt_frame.main_thread;
 			const char* kt_class = kt_on ? typeid(*T.Object).name() : nullptr;
 			CTimer kt_timer;
 			if (kt_on) kt_timer.Start();
@@ -523,7 +523,7 @@ void CSheduler::UpdateRT()
 
 	// Realtime priority
 	// kt (#791): the realtime objects (the actor) and their binders' scripts, apart from the scheduled ones
-	const bool kt_on = g_kt_frame.counting() && g_kt_frame.main_thread;
+	const bool kt_on = g_kt_frame.journal && g_kt_frame.main_thread;
 	CTimer kt_timer;
 	if (kt_on)
 	{
@@ -582,7 +582,7 @@ void CSheduler::UpdateFinalize()
 	// Finalize
 	{
 		// kt (#791): the registration queue's share of gt_sheduler
-		const bool kt_on = g_kt_frame.counting() && g_kt_frame.main_thread;
+		const bool kt_on = g_kt_frame.journal && g_kt_frame.main_thread;
 		CTimer kt_timer;
 		if (kt_on) kt_timer.Start();
 		internal_Registration();
