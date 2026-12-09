@@ -63,6 +63,9 @@ extern ENGINE_API const char* names[count];
 
 // read once from the command line (IGame_Level's world keys)
 ENGINE_API void read_keys(LPCSTR params);
+// a set of configs\kt_priority.ltx (#772 step 6); false - no such set, nothing changed
+ENGINE_API bool apply_preset(LPCSTR name);
+extern ENGINE_API string64 g_preset;
 // the core is on for this frame: the world, -kt_priority, a frame budget
 ENGINE_API bool active();
 
