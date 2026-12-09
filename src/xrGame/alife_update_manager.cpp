@@ -90,6 +90,7 @@ float CALifeUpdateManager::shedule_Scale()
 }
 
 void kt_load_updated(); // kt (#314), alife_dynamic_object.cpp
+void kt_online_first(CALifeSwitchManager& manager); // kt (#772), alife_dynamic_object.cpp
 
 void CALifeUpdateManager::update_switch()
 {
@@ -97,6 +98,7 @@ void CALifeUpdateManager::update_switch()
 
 	START_PROFILE("ALife/switch")
 		;
+		kt_online_first(*this); // kt (#772): what the budget turned away last time, the most wanted first
 		graph().level().update(CSwitchPredicate(this), Device.dwPrecacheFrame > 0);
 	STOP_PROFILE
 	kt_load_updated();

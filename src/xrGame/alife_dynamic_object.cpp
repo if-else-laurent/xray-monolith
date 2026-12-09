@@ -24,6 +24,8 @@
 #include "../xrEngine/IGame_Level.h"
 #include "Actor.h"
 #include "holder_custom.h"
+#include "alife_switch_manager.h" // kt (#772): kt_online_first
+#include "alife_level_registry.h"
 
 void CSE_ALifeDynamicObject::on_spawn()
 {
@@ -257,6 +259,7 @@ bool kt_load_pending()
 	// a clean update after the last near object, and that object's way to the client
 	return (!kt_load_update_frame || kt_load_update_frame <= kt_load_near_frame || Device.dwFrame <= kt_load_near_frame + 3);
 }
+void kt_online_wait(ALife::_OBJECT_ID id);
 bool kt_online_full(const CSE_ALifeDynamicObject* object)
 {
 	if (g_kt_chunk.active && object->ID != 0 && Device.dwPrecacheFrame && g_kt_chunk.online_at_load > 0.f)
@@ -270,7 +273,60 @@ bool kt_online_full(const CSE_ALifeDynamicObject* object)
 	if (kt_online_count < g_kt_chunk.online_per_frame)
 		return (false);
 	g_kt_chunk.busy();
+	kt_online_wait(object->ID);
 	return (true);
+}
+
+// kt (#772, the priority map, docs/world-priority.md 2.2 - its first piece): an object the frame's budget turned away
+// waited for the whole round of the level's registry (900 us of A-Life a frame - many frames on a level of thousands),
+// while the round let online whatever came next by id. The turned away are kept here, and the next update lets them
+// online first, the living before things and the near before the far (kt_online_first). At most 4096 kept; an id
+// that is no longer an offline object of the player's level is dropped.
+static xr_vector<ALife::_OBJECT_ID> kt_waiting;
+void kt_online_wait(ALife::_OBJECT_ID id)
+{
+	if (kt_waiting.size() < 4096 && std::find(kt_waiting.begin(), kt_waiting.end(), id) == kt_waiting.end())
+		kt_waiting.push_back(id);
+}
+static bool kt_living(CSE_ALifeDynamicObject* o)
+{
+	return (smart_cast<CSE_ALifeCreatureAbstract*>(o) || smart_cast<CSE_ALifeOnlineOfflineGroup*>(o));
+}
+void kt_online_first(CALifeSwitchManager& manager)
+{
+	if (kt_waiting.empty() || !g_kt_chunk.active || Device.dwPrecacheFrame)
+		return;
+	xr_vector<ALife::_OBJECT_ID> ids;
+	ids.swap(kt_waiting);
+	const Fvector& actor = manager.graph().actor()->o_Position;
+	const GameGraph::_LEVEL_ID level = manager.graph().level().level_id();
+	struct Item
+	{
+		CSE_ALifeDynamicObject* o;
+		float key;
+	};
+	xr_vector<Item> items;
+	items.reserve(ids.size());
+	for (const ALife::_OBJECT_ID id : ids)
+	{
+		CSE_ALifeDynamicObject* o = manager.objects().object(id, true);
+		if (!o || o->m_bOnline || o->ID_Parent != 0xffff ||
+		    ai().game_graph().vertex(o->m_tGraphID)->level_id() != level)
+			continue;
+		// the key: the living first (a class of their own), then by distance
+		items.push_back({o, (kt_living(o) ? 0.f : 1.e6f) + actor.distance_to(o->o_Position)});
+	}
+	std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.key < b.key; });
+	for (u32 i = 0; i < items.size(); ++i)
+	{
+		if (g_kt_chunk.online_per_frame && kt_online_frame == Device.dwFrame && kt_online_count >= g_kt_chunk.online_per_frame)
+		{
+			for (u32 j = i; j < items.size(); ++j)
+				kt_online_wait(items[j].o->ID); // still first next time, in this order
+			break;
+		}
+		manager.switch_object(items[i].o);
+	}
 }
 
 void CSE_ALifeDynamicObject::try_switch_online()
