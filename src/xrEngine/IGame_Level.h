@@ -463,6 +463,14 @@ struct ENGINE_API KtFrameCost
 	// dearest object (class:section) and the classes by ms. Written by the thread that runs the scheduler (the game
 	// thread with mt_Scheduler) before the main thread's wait, like gt_ms; read and reset on the main thread after it.
 	enum { sched_slots = 24 };
+	// the thread inside ProcessStep's loop of objects, and inside UpdateRT (the realtime objects: the actor), 0 outside
+	// - the binders' scripts and the stalkers' parts are counted only there (a binder's update runs from both)
+	volatile DWORD sched_step_thread, sched_rt_thread;
+	float rt_ms, rt_lua_ms; // UpdateRT (main thread) and the binders' scripts inside it (the actor's: actor_on_update)
+	// the parts of CAI_Stalker::shedule_Update inside ProcessStep, summed over the frame's stalkers
+	enum StalkerPart { sp_handler, sp_look_at, sp_vision, sp_memory, sp_inherited, sp_scripts, sp_brain, sp_movement,
+	                   sp_touch, sp_inventory, sp_physics, sp_count };
+	float stalker_ms[sp_count];
 	u32 sched_n;
 	float sched_ms, sched_lua_ms, sched_reg_ms, sched_worst_ms;
 	string128 sched_worst;
@@ -516,6 +524,8 @@ struct ENGINE_API KtFrameCost
 		// shader_n and shader_us are taken by the journal (InterlockedExchange): they are added to from any thread
 		shader_worst_ms = texture_worst_ms = model_worst_ms = 0.f;
 		shader_worst[0] = texture_worst[0] = model_worst[0] = 0;
+		ZeroMemory(stalker_ms, sizeof(stalker_ms));
+		rt_ms = rt_lua_ms = 0.f;
 		sched_n = 0;
 		sched_ms = sched_lua_ms = sched_reg_ms = sched_worst_ms = 0.f;
 		sched_worst[0] = 0;
@@ -523,7 +533,7 @@ struct ENGINE_API KtFrameCost
 		ZeroMemory(sched_class_ms, sizeof(sched_class_ms));
 		ZeroMemory(sched_class_n, sizeof(sched_class_n));
 	}
-	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), shader_n(0), shader_us(0), perf_s(60.f), journal(true) { note[0] = 0; reset(); }
+	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), shader_n(0), shader_us(0), perf_s(60.f), journal(true) { note[0] = 0; sched_step_thread = sched_rt_thread = 0; reset(); }
 	float perf_s; // -kt_perf_log <s>: the [kt perf] line of all frames every so many seconds, 0 off
 	bool journal; // -kt_frame_journal 0 turns the journal of every frame off (#685)
 	// the stages are counted for the long-frame lines and for the journal: either keeps them on
@@ -540,6 +550,22 @@ ENGINE_API double kt_journal_now();
 ENGINE_API void kt_journal_flush();
 // kt_mark <text>: a note at this frame, from any thread (under the journal's lock)
 ENGINE_API void kt_journal_note(LPCSTR text);
+
+// kt (#791): a part of a stalker's scheduled update, counted only inside the scheduler's loop of objects
+struct KtStalkerScope
+{
+	float* slot;
+	CTimer timer;
+	KtStalkerScope(KtFrameCost::StalkerPart p)
+		: slot(g_kt_frame.counting() && g_kt_frame.sched_step_thread == GetCurrentThreadId() ? &g_kt_frame.stalker_ms[p] : nullptr)
+	{
+		if (slot) timer.Start();
+	}
+	~KtStalkerScope()
+	{
+		if (slot) *slot += timer.GetElapsed_sec() * 1000.f;
+	}
+};
 
 // A part of the game thread's frame (KtFrameCost::GameStage); counts only off the main thread.
 struct KtGameScope

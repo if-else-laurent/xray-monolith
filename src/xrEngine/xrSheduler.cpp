@@ -377,6 +377,7 @@ void CSheduler::ProcessStep()
 	static xr_vector<Item> ItemsProcessed;
 	ItemsProcessed.clear();
 	int i = 0;
+	g_kt_frame.sched_step_thread = GetCurrentThreadId(); // kt (#791): the binders and stalkers count only inside the loop
 	{
 		for (i = 0; i < ItemsBatch.size(); ++i)
 		{
@@ -439,6 +440,7 @@ void CSheduler::ProcessStep()
 			m_current_step_obj = NULL;
 		}
 	}
+	g_kt_frame.sched_step_thread = 0;
 
 	if (SchedulerLog)
 		Msg("Sheduler: cycles_start[%llu] cycles_limit[%llu] qpc_freq[%llu] Target[%f] psShedulerReaction[%f] NewTarget[%f] ItemsCount[%d] ItemsBatch[%d], ItemsActuallyProcessed [%d]",
@@ -520,6 +522,14 @@ void CSheduler::UpdateRT()
 	PROF_EVENT();
 
 	// Realtime priority
+	// kt (#791): the realtime objects (the actor) and their binders' scripts, apart from the scheduled ones
+	const bool kt_on = g_kt_frame.counting() && g_kt_frame.main_thread;
+	CTimer kt_timer;
+	if (kt_on)
+	{
+		kt_timer.Start();
+		g_kt_frame.sched_rt_thread = GetCurrentThreadId();
+	}
 	m_processing_nowRT = true;
 	u32 dwTime = Device.dwTimeGlobal;
 	for (u32 it = 0; it < ItemsRT.size(); it++)
@@ -541,6 +551,11 @@ void CSheduler::UpdateRT()
 		T.dwTimeOfLastExecute = dwTime;
 	}
 	m_processing_nowRT = false;
+	if (kt_on)
+	{
+		g_kt_frame.sched_rt_thread = 0;
+		g_kt_frame.rt_ms += kt_timer.GetElapsed_sec() * 1000.f;
+	}
 }
 
 void CSheduler::UpdateDeferred()

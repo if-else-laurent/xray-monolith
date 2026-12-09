@@ -106,7 +106,7 @@ void kt_journal_open()
 	string4096 head;
 	xr_sprintf(head, "# kt frame journal 3 (#685, #744, #745, #747, #762, #771, #791); started %04u-%02u-%02u %02u:%02u:%02u; keys %s\n"
 	                 "frame,t,dt,present_dt,logic,render,present,limit,wait,stream,server,spawn,spawn_n,offline_n,destroy_ms,destroy_n,models,textures,lua_gc,"
-	                 "gt_hud,gt_sound,gt_sheduler,gt_parallel,gt_alife,gt_script_gc,gt_mt,gt_gc,gc_steps,lua_mb,objects,lights_s,lights_u,gpu,gpu_lag,shaders,shader_ms,lua_kb,gc_max,x,y,z,state,marks,note,spawn_what,texture_what,model_what,shader_what,sched_n,sched_ms,sched_lua,sched_reg,sched_what,sched_classes\n",
+	                 "gt_hud,gt_sound,gt_sheduler,gt_parallel,gt_alife,gt_script_gc,gt_mt,gt_gc,gc_steps,lua_mb,objects,lights_s,lights_u,gpu,gpu_lag,shaders,shader_ms,lua_kb,gc_max,x,y,z,state,marks,note,spawn_what,texture_what,model_what,shader_what,sched_n,sched_ms,sched_lua,sched_reg,sched_what,sched_classes,rt_ms,rt_lua,stalker_parts\n",
 	           t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, Core.Params);
 	fwrite(head, 1, xr_strlen(head), kt_journal.file);
 	fflush(kt_journal.file);
@@ -284,6 +284,22 @@ ENGINE_API void kt_journal_frame(float frame_ms, bool paused, bool menu, bool lo
 			for (const char* c = name; *c; c++) line += (*c == ',' || *c == ';' || *c == ' ' || *c == '\n') ? '_' : *c;
 			xr_sprintf(b, " %.2f/%u", C.sched_class_ms[i], C.sched_class_n[i]);
 			line += b;
+		}
+	}
+	// the realtime objects (the actor) and their binders' scripts; the stalkers' update by parts "part ms;..."
+	line += ',';
+	kt_num(line, C.rt_ms);
+	kt_num(line, C.rt_lua_ms);
+	{
+		static const char* parts[KtFrameCost::sp_count] = {"handler", "look_at", "vision", "memory", "inherited", "scripts",
+		                                                   "brain", "movement", "touch", "inventory", "physics"};
+		bool first = true;
+		for (int p = 0; p < KtFrameCost::sp_count; p++)
+		{
+			if (C.stalker_ms[p] < 0.05f) continue;
+			xr_sprintf(b, "%s%s %.1f", first ? "" : ";", parts[p], C.stalker_ms[p]);
+			line += b;
+			first = false;
 		}
 	}
 	line += '\n';

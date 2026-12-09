@@ -1128,6 +1128,7 @@ void CAI_Stalker::shedule_Update(u32 DT)
 			if (!CObjectHandler::planner().initialized())
 			{
 				START_PROFILE("stalker/client_update/object_handler")
+					KtStalkerScope kt_part(KtFrameCost::sp_handler); // kt (#791)
 					update_object_handler();
 				STOP_PROFILE
 			}
@@ -1150,12 +1151,15 @@ void CAI_Stalker::shedule_Update(u32 DT)
 			{
 				animation().play_delayed_callbacks();
 
+				{
+				KtStalkerScope kt_part(KtFrameCost::sp_look_at); // kt (#791)
 				::luabind::functor<bool> funct;
 				float distance = Actor()->Position().distance_to(Position());
 				auto luaObject = lua_game_object();
 				if (luaObject && distance < NPCsLookAtActorMinDistance && ai().script_engine().functor("_G.CNPCBeforeLookAtActor", funct))
 				{
 					LookAtActorLuaResult = funct(luaObject, distance);
+				}
 				}
 
 #ifndef USE_SCHEDULER_IN_AGENT_MANAGER
@@ -1167,10 +1171,12 @@ void CAI_Stalker::shedule_Update(u32 DT)
 		memory().visual().check_visibles();
 #endif
 				START_PROFILE("stalker/schedule_update/vision")
+					KtStalkerScope kt_part(KtFrameCost::sp_vision); // kt (#791)
 					Exec_Visibility();
 				STOP_PROFILE
 
 				START_PROFILE("stalker/schedule_update/memory")
+					KtStalkerScope kt_part(KtFrameCost::sp_memory); // kt (#791)
 					START_PROFILE("stalker/schedule_update/memory/process")
 						process_enemies();
 					STOP_PROFILE
@@ -1183,6 +1189,7 @@ void CAI_Stalker::shedule_Update(u32 DT)
 			}
 
 			START_PROFILE("stalker/schedule_update/inherited")
+				KtStalkerScope kt_part(KtFrameCost::sp_inherited); // kt (#791): CEntityAlive and down, the binder's script inside
 				inherited::inherited::shedule_Update(DT);
 			STOP_PROFILE
 
@@ -1196,7 +1203,10 @@ void CAI_Stalker::shedule_Update(u32 DT)
 				m_fTimeUpdateDelta = dt;
 				Device.Statistic->AI_Think.Begin();
 				if (GetScriptControl())
+				{
+					KtStalkerScope kt_part(KtFrameCost::sp_scripts); // kt (#791)
 					ProcessScripts();
+				}
 				else
 #ifdef DEBUG
 			if (Device.dwFrame > (spawn_time() + g_AI_inactive_time))
@@ -1211,6 +1221,7 @@ void CAI_Stalker::shedule_Update(u32 DT)
 				if (temp > 0)
 				{
 					START_PROFILE("stalker/schedule_update/feel_touch")
+						KtStalkerScope kt_part(KtFrameCost::sp_touch); // kt (#791)
 						Fvector C;
 						float R;
 						Center(C);
@@ -1244,6 +1255,7 @@ void CAI_Stalker::shedule_Update(u32 DT)
 			VERIFY(_valid(Position()));
 
 			START_PROFILE("stalker/schedule_update/inventory_owner")
+				KtStalkerScope kt_part(KtFrameCost::sp_inventory); // kt (#791)
 				UpdateInventoryOwner(DT);
 			STOP_PROFILE
 
@@ -1254,6 +1266,7 @@ void CAI_Stalker::shedule_Update(u32 DT)
 			//#endif
 
 			START_PROFILE("stalker/schedule_update/physics")
+				KtStalkerScope kt_part(KtFrameCost::sp_physics); // kt (#791)
 				VERIFY(_valid(Position()));
 				m_pPhysics_support->in_shedule_Update(DT);
 				VERIFY(_valid(Position()));
@@ -1282,6 +1295,7 @@ void CAI_Stalker::Think()
 		u32 update_delta = Device.dwTimeGlobal - m_dwLastUpdateTime;
 
 		START_PROFILE("stalker/schedule_update/think/brain")
+			KtStalkerScope kt_part(KtFrameCost::sp_brain); // kt (#791)
 			try
 			{
 				brain().update(update_delta);
@@ -1301,6 +1315,7 @@ void CAI_Stalker::Think()
 		STOP_PROFILE
 
 		START_PROFILE("stalker/schedule_update/think/movement")
+			KtStalkerScope kt_part(KtFrameCost::sp_movement); // kt (#791)
 			if (!g_Alive())
 				return;
 
