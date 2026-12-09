@@ -214,6 +214,7 @@ bool CSE_ALifeOnlineOfflineGroup::synchronize_location()
 
 bool kt_land_absent(const CSE_ALifeDynamicObject* object); // seamless world experiment (kt), alife_dynamic_object.cpp
 bool kt_online_full(const CSE_ALifeDynamicObject* object); // the same
+bool kt_core_now(); // kt (#772): the priority core decides now, alife_dynamic_object.cpp
 
 void CSE_ALifeOnlineOfflineGroup::try_switch_online()
 {
@@ -223,9 +224,9 @@ void CSE_ALifeOnlineOfflineGroup::try_switch_online()
 	if (!can_switch_online())
 		return;
 
-	// kt (#772 step 3): the frame's budget (kt_online_full) is asked by the squad's own try_switch_online below, once
-	// a member is in the radius
-	if (kt_land_absent(this))
+	// kt (#772 step 3): with the core the frame's budget (kt_online_full) is asked by the squad's own try_switch_online
+	// below, once a member is in the radius; without it here, as before
+	if (kt_land_absent(this) || (!kt_core_now() && kt_online_full(this)))
 	{
 		on_failed_switch_online();
 		return;

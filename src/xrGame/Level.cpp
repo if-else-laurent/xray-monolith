@@ -917,7 +917,7 @@ void CLevel::ProcessSpawnEvents()
 			NET_Packet P;
 			events_to_process[i].implication(P);
 			one.obj = GetSpawnInfo(P, one.parent, one.section);
-			by_obj[one.obj] = i;
+			by_obj.emplace(one.obj, i); // two spawns of one id in a batch: the owners look up the first
 		}
 		for (u32 i = 0; i < n; ++i)
 		{

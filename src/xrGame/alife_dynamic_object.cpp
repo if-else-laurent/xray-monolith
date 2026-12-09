@@ -279,6 +279,8 @@ bool kt_load_pending()
 }
 void kt_online_wait(ALife::_OBJECT_ID id);
 static bool kt_online_request(const CSE_ALifeDynamicObject* object);
+// kt (#772): the core decides now - on, and not on the load screen (there the old path: -kt_online_load, the budget)
+bool kt_core_now() { return kt_prio::active() && !Device.dwPrecacheFrame; }
 // kt: true - the object does not come online now. Asked only of an object that wants to and may (in its radius, over
 // its land, its rules passed).
 bool kt_online_full(const CSE_ALifeDynamicObject* object)
@@ -291,7 +293,7 @@ bool kt_online_full(const CSE_ALifeDynamicObject* object)
 	}
 	if (!g_kt_chunk.active || object->ID == 0)
 		return (false);
-	if (kt_prio::active())
+	if (kt_core_now())
 		return (kt_online_request(object));
 	if (!g_kt_chunk.online_per_frame || kt_online_frame != Device.dwFrame)
 		return (false);
@@ -393,9 +395,14 @@ void kt_online_admit(CALifeSwitchManager& manager)
 				}
 				continue;
 			}
+			// taken anew by its id: a script called by an earlier one's switch_online may have released it
+			CSE_ALifeDynamicObject* o = ai().alife().graph().level().object(one.second.id, true);
+			if (!o || o->m_bOnline)
+				continue;
+			const ALife::_OBJECT_ID before = kt_admitting; // a nested switch_object keeps the outer one's
 			kt_admitting = one.second.id;
-			manager.switch_object(one.first);
-			kt_admitting = ALife::_OBJECT_ID(-1);
+			manager.switch_object(o);
+			kt_admitting = before;
 		}
 	}
 	if (!kt_requests.empty())
@@ -459,10 +466,12 @@ void kt_offline_admit(CALifeSwitchManager& manager)
 			continue;
 		}
 		// asked anew: the player may have come back; a member of an online squad is its squad's
+		const ALife::_OBJECT_ID before = kt_releasing;
 		kt_releasing = r.id;
-		manager.switch_object(o);
-		kt_releasing = ALife::_OBJECT_ID(-1);
-		if (!o->m_bOnline)
+		manager.switch_object(o); // may release it (redundant: a dead monster past its time, an empty squad)
+		kt_releasing = before;
+		CSE_ALifeDynamicObject* after = ai().alife().objects().object(r.id, true);
+		if (!after || !after->m_bOnline)
 			taken++;
 	}
 	static u32 told_at = 0;
@@ -478,6 +487,7 @@ void kt_online_forget() // a new A-Life or a load: the ids kept name nothing of 
 {
 	kt_off_requests.clear();
 	kt_off_set.clear();
+	kt_prio::forget_all();
 	ZeroMemory(kt_online_at, sizeof(kt_online_at));
 	kt_waiting.clear();
 	kt_waiting_set.clear();
@@ -503,7 +513,7 @@ void kt_online_first(CALifeSwitchManager& manager)
 	const Fvector& actor = ai().alife().graph().actor()->o_Position;
 	struct Item
 	{
-		CSE_ALifeDynamicObject* o;
+		ALife::_OBJECT_ID id; // not the object: switch_object of an earlier one may release it (engine-contract 09.12)
 		float key;
 	};
 	xr_vector<Item> items;
@@ -520,7 +530,7 @@ void kt_online_first(CALifeSwitchManager& manager)
 		if (monster && monster->m_group_id != 0xffff)
 			continue;
 		// the key: the living first (a class of their own), then by distance
-		items.push_back({o, (kt_living(o) ? 0.f : 1.e6f) + actor.distance_to(o->o_Position)});
+		items.push_back({o->ID, (kt_living(o) ? 0.f : 1.e6f) + actor.distance_to(o->o_Position)});
 	}
 	std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.key < b.key; });
 	for (u32 i = 0; i < items.size(); ++i)
@@ -528,10 +538,12 @@ void kt_online_first(CALifeSwitchManager& manager)
 		if (g_kt_chunk.online_per_frame && kt_online_frame == Device.dwFrame && kt_online_count >= g_kt_chunk.online_per_frame)
 		{
 			for (u32 j = i; j < items.size(); ++j)
-				kt_online_wait(items[j].o->ID); // still first next time, in this order
+				kt_online_wait(items[j].id); // still first next time, in this order
 			break;
 		}
-		manager.switch_object(items[i].o);
+		CSE_ALifeDynamicObject* o = ai().alife().graph().level().object(items[i].id, true);
+		if (o && !o->m_bOnline)
+			manager.switch_object(o);
 	}
 }
 
@@ -550,7 +562,9 @@ void CSE_ALifeDynamicObject::try_switch_online()
 			alife().scheduled().add(this);
 	}
 
-	if (!can_switch_online() || kt_land_absent(this))
+	// without the core (or on the load screen) the budget is asked here, as before it (kt_online_wait of all turned
+	// away); with it - once the object is in its radius, below
+	if (!can_switch_online() || kt_land_absent(this) || (!kt_core_now() && kt_online_full(this)))
 	{
 		on_failed_switch_online();
 		return;
@@ -567,12 +581,8 @@ void CSE_ALifeDynamicObject::try_switch_online()
 			on_failed_switch_online();
 			return;
 		}
-		if (kt_online_full(this))
-		{
-			if (!kt_prio::active())
-				on_failed_switch_online();
+		if (kt_core_now() && kt_online_full(this))
 			return;
-		}
 		alife().switch_online(this);
 		return;
 	}
@@ -588,12 +598,8 @@ void CSE_ALifeDynamicObject::try_switch_online()
 		return;
 	}
 
-	if (kt_online_full(this))
-	{
-		if (!kt_prio::active())
-			on_failed_switch_online();
+	if (kt_core_now() && kt_online_full(this))
 		return;
-	}
 
 	alife().switch_online(this);
 }

@@ -382,8 +382,32 @@ void report()
 		S.ms.clear();
 		S.in_view_near = 0;
 	}
-	Msg("[kt prio] 60 s, the time to appear:%s models ahead %u, their textures %u", line[0] ? line : " nothing came", s_ahead_models,
-	    s_ahead_textures_done);
-	s_ahead_models = s_ahead_textures_done = 0;
+	u32 models, textures;
+	{
+		xrCriticalSection::raii guard(&s_ahead_lock); // ahead_read counts the models under it
+		models = s_ahead_models;
+		textures = s_ahead_textures_done;
+		s_ahead_models = s_ahead_textures_done = 0;
+	}
+	Msg("[kt prio] 60 s, the time to appear:%s models ahead %u, their textures %u", line[0] ? line : " nothing came", models,
+	    textures);
+}
+
+void forget_all()
+{
+	ZeroMemory(s_wanted, sizeof(s_wanted));
+	ZeroMemory(s_wanted_metres, sizeof(s_wanted_metres));
+	ZeroMemory(s_client_c, sizeof(s_client_c));
+	ZeroMemory(s_client_cls, sizeof(s_client_cls));
+	for (int c = 0; c < count; ++c)
+	{
+		s_appear[c].ms.clear();
+		s_appear[c].in_view_near = 0;
+	}
+	xrCriticalSection::raii guard(&s_ahead_lock);
+	s_ahead_when.clear();
+	s_ahead_read.clear();
+	s_ahead_asked.clear();
+	// the sections' costs (kt_prio::cost) stay: a section costs the same after a load
 }
 }

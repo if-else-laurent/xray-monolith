@@ -35,6 +35,7 @@ enum LivingClass
 Collection collection_of(CSE_ALifeDynamicObject* o);
 void judge(CSE_ALifeDynamicObject* o, Verdict& v);
 // the client spawned it: its collection and class for its leaving (the destroy queue reads no server object)
+void forget_all(); // a new A-Life or a load (kt_online_forget): what is kept by id names nothing of it
 void remember(u16 id, const Verdict& v);
 
 // the ring ahead (#251): a living object this far past the online radius has its models read on the prefetch thread
