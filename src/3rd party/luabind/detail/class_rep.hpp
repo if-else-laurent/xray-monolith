@@ -157,6 +157,10 @@ namespace luabind { namespace detail
 		// the lua reference to the metatable for this class' instances
 		int metatable_ref() const throw() { return m_instance_metatable; }
 
+		// kt (#784): a pointer push of this class hands out one Lua object per C++ instance (detail/instance_cache.hpp)
+		bool caches_instances() const throw() { return m_kt_cache_instances; }
+		void set_caches_instances(bool on) throw() { m_kt_cache_instances = on; }
+
 		void get_table(lua_State* L) const { m_table_ref.get(L); }
 		void get_default_table(lua_State* L) const { m_default_table_ref.get(L); }
 
@@ -439,6 +443,9 @@ namespace luabind { namespace detail
 		// we check the associated lua table
 		// and cache the result
 		int m_operator_cache;
+
+		// kt (#784): see caches_instances()
+		bool m_kt_cache_instances;
 
 		public:
 			inline const STATIC_CONSTANTS &static_constants() const {return m_static_constants;}
