@@ -11,7 +11,7 @@ namespace kt_prio
 {
 // the shares are the scheme's, "approximate until the stand" (the user, 08.12): living 35, hazards 10, items 20,
 // physics 10, lights 5, sound 5, world 15
-ENGINE_API Settings g_settings = {TRUE, 8.f, {35.f, 10.f, 20.f, 10.f, 5.f, 5.f, 15.f}, 0.5f, 30.f, 100.f, 50.f};
+ENGINE_API Settings g_settings = {TRUE, 8.f, {35.f, 10.f, 20.f, 10.f, 5.f, 5.f, 15.f}, 0.5f, 30.f, 100.f, 50.f, 64.f, 10.f};
 ENGINE_API const char* names[count] = {"living", "hazards", "items", "physics", "lights", "sound", "world"};
 ENGINE_API KeyOf g_key_of = nullptr;
 
@@ -39,6 +39,8 @@ void read_keys(LPCSTR params)
 	if (LPCSTR k = strstr(params, "-kt_mandatory ")) sscanf(k + 14, "%f", &g_settings.mandatory_m);
 	if (LPCSTR k = strstr(params, "-kt_ahead_ring ")) sscanf(k + 15, "%f", &g_settings.ahead_m);
 	if (LPCSTR k = strstr(params, "-kt_gap ")) sscanf(k + 8, "%f", &g_settings.gap_m);
+	if (LPCSTR k = strstr(params, "-kt_offline_per_frame ")) sscanf(k + 22, "%f", &g_settings.offline_per_frame);
+	if (LPCSTR k = strstr(params, "-kt_online_hold ")) sscanf(k + 16, "%f", &g_settings.hold_s);
 	for (int c = 0; c < count; ++c)
 	{
 		string64 key;
@@ -56,6 +58,8 @@ void read_keys(LPCSTR params)
 	    g_settings.frame_ms, g_settings.share[living], g_settings.share[hazards], g_settings.share[items],
 	    g_settings.share[physics], g_settings.share[lights], g_settings.share[sound], g_settings.share[world],
 	    g_settings.unload_min_ms, g_settings.mandatory_m, g_settings.ahead_m, g_settings.gap_m);
+	Msg("* [kt priority] going offline: %.0f an update at most, the least important first; online for %.0f s at least",
+	    g_settings.offline_per_frame, g_settings.hold_s);
 }
 
 bool active() { return g_kt_chunk.active && g_settings.on && g_settings.frame_ms > 0.f; }
@@ -177,6 +181,8 @@ void kt_priority_commands()
 	CMD4(CCC_Float, "kt_unload_min", &kt_prio::g_settings.unload_min_ms, 0.f, 100.f);
 	CMD4(CCC_Float, "kt_mandatory", &kt_prio::g_settings.mandatory_m, 0.f, 1000.f);
 	CMD4(CCC_Float, "kt_ahead_ring", &kt_prio::g_settings.ahead_m, 0.f, 1000.f);
+	CMD4(CCC_Float, "kt_offline_per_frame", &kt_prio::g_settings.offline_per_frame, 0.f, 100000.f);
+	CMD4(CCC_Float, "kt_online_hold", &kt_prio::g_settings.hold_s, 0.f, 600.f);
 	// one command object each (CMD4 keeps one static object per place in the code)
 	static string64 names[kt_prio::count];
 	for (int c = 0; c < kt_prio::count; ++c)

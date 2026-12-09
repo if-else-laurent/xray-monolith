@@ -193,6 +193,15 @@ bool CSE_ALifeDynamicObject::synchronize_location()
 // Seamless world experiment (kt): how far the object is from the player for the second radius, the
 // one of the objects that never leave by themselves. A zone counts from its edge, not its middle.
 // A negative answer: the radius is off.
+// kt (#771, #772 step 2): the radii of what stays online on its level (-kt_static_radius): 0.9 and 1.1 of it as
+// before, with the priority core at least -kt_gap metres apart
+static float kt_static_half_gap()
+{
+	const float r = g_kt_chunk.static_radius;
+	return kt_prio::active() ? _max(r * .1f, kt_prio::g_settings.gap_m * .5f) : r * .1f;
+}
+static float kt_static_in() { return _max(0.f, g_kt_chunk.static_radius - kt_static_half_gap()); }
+static float kt_static_out() { return g_kt_chunk.static_radius + kt_static_half_gap(); }
 static float kt_static_distance(CSE_ALifeDynamicObject* object, const Fvector& actor)
 {
 	if (g_kt_chunk.static_radius <= 0.f || !ai().game_graph().kt_placed())
@@ -236,10 +245,16 @@ bool kt_land_absent(const CSE_ALifeDynamicObject* object)
 // frame; the rest stay offline till the next update, which comes the next frame.
 static u32 kt_online_frame = u32(-1), kt_online_count = 0;
 static u32 kt_load_near_frame = 0, kt_load_update_frame = 0;
+// kt (#771, #772 step 2): when an object came online (Device.dwTimeGlobal; 0 - not known): it stays -kt_online_hold s
+static u32 kt_online_at[0x10000];
+static void kt_online_since(ALife::_OBJECT_ID id) { kt_online_at[id] = _max(1u, Device.dwTimeGlobal); }
 void kt_online_counted(CSE_ALifeDynamicObject* object)
 {
 	if (object && g_kt_chunk.active)
+	{
 		kt_prio::online_counted(kt_prio::collection_of(object)); // kt (#772): by collections
+		kt_online_since(object->ID);
+	}
 	// only what really went: an object that passes the budget and fails further on (762 frames of the screen on a
 	// save of the own build) must not hold the screen
 	if (Device.dwPrecacheFrame)
@@ -386,8 +401,84 @@ void kt_online_admit(CALifeSwitchManager& manager)
 	if (!kt_requests.empty())
 		g_kt_chunk.busy();
 }
+// kt (#771, #772 step 2): going offline by distance is a request too. The requests of an update leave at its end,
+// the least important first (the reverse of coming online: the rank of the collection backwards, then the key upwards
+// - the dead, the far, the unseen before the near), at most -kt_offline_per_frame an update; the rest stay requests,
+// each checked anew. One that came online less than -kt_online_hold s ago stays, unless the player is past its
+// offline radius and the gap. A level that goes as a whole, an object that may not stay online - past it all (#786).
+static xr_vector<KtRequest> kt_off_requests;
+static xr_set<ALife::_OBJECT_ID> kt_off_set;
+static ALife::_OBJECT_ID kt_releasing = ALife::_OBJECT_ID(-1);
+static u32 kt_off_held = 0, kt_off_deferred = 0;
+bool kt_offline_request(CSE_ALifeDynamicObject* object, float distance, float out_radius)
+{
+	if (!kt_prio::active() || Device.dwPrecacheFrame || object->ID == kt_releasing)
+		return (true);
+	const u32 at = kt_online_at[object->ID];
+	if (kt_prio::g_settings.hold_s > 0.f && at && Device.dwTimeGlobal - at < u32(kt_prio::g_settings.hold_s * 1000.f) &&
+	    distance <= out_radius + kt_prio::g_settings.gap_m)
+	{
+		kt_off_held++;
+		return (false);
+	}
+	if (kt_prio::g_settings.offline_per_frame <= 0.f)
+		return (true);
+	if (kt_off_requests.size() < 0x10000 && kt_off_set.insert(object->ID).second)
+	{
+		kt_prio::Verdict v;
+		kt_prio::judge(object, v);
+		kt_off_requests.push_back({object->ID, v.c, v.key});
+	}
+	return (false);
+}
+void kt_offline_admit(CALifeSwitchManager& manager)
+{
+	if (kt_off_requests.empty())
+		return;
+	xr_vector<KtRequest> asked;
+	asked.swap(kt_off_requests);
+	kt_off_set.clear();
+	if (!kt_prio::active() || Device.dwPrecacheFrame)
+		return; // the next update decides again, past the core
+	std::stable_sort(asked.begin(), asked.end(), [](const KtRequest& a, const KtRequest& b) {
+		const u32 ra = kt_rank_of(a.c), rb = kt_rank_of(b.c);
+		return ra != rb ? ra > rb : a.key < b.key;
+	});
+	const u32 most = u32(kt_prio::g_settings.offline_per_frame);
+	u32 taken = 0;
+	for (const KtRequest& r : asked)
+	{
+		CSE_ALifeDynamicObject* o = ai().alife().objects().object(r.id, true);
+		if (!o || !o->m_bOnline)
+			continue;
+		if (taken >= most)
+		{
+			if (kt_off_set.insert(r.id).second)
+				kt_off_requests.push_back(r);
+			kt_off_deferred++;
+			continue;
+		}
+		// asked anew: the player may have come back; a member of an online squad is its squad's
+		kt_releasing = r.id;
+		manager.switch_object(o);
+		kt_releasing = ALife::_OBJECT_ID(-1);
+		if (!o->m_bOnline)
+			taken++;
+	}
+	static u32 told_at = 0;
+	if (Device.dwTimeGlobal > told_at + 60000 && (kt_off_held || kt_off_deferred))
+	{
+		told_at = Device.dwTimeGlobal;
+		Msg("* [kt prio] going offline, 60 s: %u held by -kt_online_hold, %u waited for the next update", kt_off_held,
+		    kt_off_deferred);
+		kt_off_held = kt_off_deferred = 0;
+	}
+}
 void kt_online_forget() // a new A-Life or a load: the ids kept name nothing of it
 {
+	kt_off_requests.clear();
+	kt_off_set.clear();
+	ZeroMemory(kt_online_at, sizeof(kt_online_at));
 	kt_waiting.clear();
 	kt_waiting_set.clear();
 	kt_requests.clear();
@@ -471,7 +562,7 @@ void CSE_ALifeDynamicObject::try_switch_online()
 	if (!can_switch_offline())
 	{
 		const float kt_distance = kt_static_distance(this, alife().graph().actor()->o_Position);
-		if (kt_distance > g_kt_chunk.static_radius * .9f)
+		if (kt_distance > kt_static_in())
 		{
 			on_failed_switch_online();
 			return;
@@ -570,8 +661,12 @@ void CSE_ALifeDynamicObject::try_switch_offline()
 
 	if (!can_switch_offline())
 	{
-		if (can_switch_online() && kt_static_distance(this, alife().graph().actor()->o_Position) > g_kt_chunk.static_radius * 1.1f && g_kt_chunk.static_radius > 0.f)
-			alife().switch_offline(this);
+		if (g_kt_chunk.static_radius > 0.f && can_switch_online())
+		{
+			const float kt_distance = kt_static_distance(this, alife().graph().actor()->o_Position);
+			if (kt_distance > kt_static_out() && kt_offline_request(this, kt_distance, kt_static_out()))
+				alife().switch_offline(this);
+		}
 		return;
 	}
 
@@ -581,9 +676,12 @@ void CSE_ALifeDynamicObject::try_switch_offline()
 		return;
 	}
 
-	if (alife().graph().actor()->o_Position.distance_to(o_Position) <= alife().offline_distance())
+	const float kt_distance = alife().graph().actor()->o_Position.distance_to(o_Position);
+	if (kt_distance <= alife().offline_distance())
 		return;
 
+	if (!kt_offline_request(this, kt_distance, alife().offline_distance()))
+		return;
 	alife().switch_offline(this);
 }
 
