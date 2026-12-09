@@ -14,6 +14,7 @@
 #include "../xrRenderDX10/3DFluid/dx103DFluidVolume.h"
 
 #include "../xrRender/FHierrarhyVisual.h"
+#include "../../xrEngine/kt_priority.h" // kt (#772 step 5): the world's share
 
 #pragma warning(push)
 #pragma warning(disable:4995)
@@ -805,20 +806,47 @@ void CRender::kt_chunk_end(kt_ahead_state& A)
 // A piece's (u32(-1): the level's own) reading on its way in, a step a frame on the main thread while
 // its buffers are ready and the swap is not yet: begun, then its visuals a few ms a frame. True when
 // all its visuals are read; kt_piece_render / kt_base_render end it then in a moment.
+// kt (#772 step 5, Anomaly/GAMMA/Monolith, with the world only): with the priority core the reading takes the world's
+// share of the frame, or what the frame has left when that is more, -kt_ahead_budget at most (the old key is the
+// ceiling now); nothing left - one visual a frame, so a neighbour always comes. The visuals are read in the file's
+// order (find_chunk, see kt_LoadVisuals) and a piece shows whole at its swap: its ground, trees and buildings come
+// together, so the order inside a piece is not the core's.
+static float kt_world_budget()
+{
+	const float ceiling = g_kt_chunk.ahead_budget; // -kt_ahead_budget, console kt_ahead_budget; 0: one visual a frame
+	if (ceiling <= 0.f || !kt_prio::active())
+		return ceiling;
+	const float left = _max(kt_prio::allowance(kt_prio::world, 1), kt_prio::allowance(kt_prio::world, 2));
+	return left > 0.f ? _min(ceiling, left) : 0.f;
+}
+
 bool CRender::kt_piece_ahead(u32 piece)
 {
-	const float budget = g_kt_chunk.ahead_budget; // -kt_ahead_budget, console kt_ahead_budget; 0: one visual a frame
-	if (piece == u32(-1)) return kt_base_ahead(budget);
-	kt_ahead_state* A = kt_ahead_of(piece);
-	if (!A)
+	const float budget = kt_world_budget();
+	CTimer spent;
+	spent.Start();
+	bool done;
+	if (piece == u32(-1))
+		done = kt_base_ahead(budget);
+	else
 	{
-		CTimer timer;
-		timer.Start();
-		A = kt_chunk_begin(piece);
-		if (!A) return true;
-		if (timer.GetElapsed_ms() >= budget) return false; // the visuals from the next frame
+		kt_ahead_state* A = kt_ahead_of(piece);
+		if (!A)
+		{
+			CTimer timer;
+			timer.Start();
+			A = kt_chunk_begin(piece);
+			if (!A) return true;
+			if (timer.GetElapsed_ms() >= budget)
+			{
+				if (kt_prio::active()) kt_prio::spend(kt_prio::world, spent.GetElapsed_sec() * 1000.f, 0);
+				return false; // the visuals from the next frame
+			}
+		}
+		done = kt_chunk_visuals(*A, budget);
 	}
-	return kt_chunk_visuals(*A, budget);
+	if (kt_prio::active()) kt_prio::spend(kt_prio::world, spent.GetElapsed_sec() * 1000.f, 0);
+	return done;
 }
 
 // LoadVisuals from `index` on, for at most `budget` ms (< 0: to the end; 0: one visual). True when the
