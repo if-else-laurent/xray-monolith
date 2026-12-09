@@ -163,6 +163,11 @@ void CGameObject::net_Destroy()
 	// reading obj:clsid() there got -1 (db.del_obj never called del_stalker, db.OnlineStalkers only grew)
 	m_script_clsid = -1;
 
+	// kt (#784, Anomaly/GAMMA/Monolith): the object's one Lua wrapper is forgotten before its CScriptGameObject is
+	// freed - a new object at the same address must not get it (detail/instance_cache.hpp). A script that still holds
+	// the wrapper holds a dangling one, as before the cache.
+	if (m_lua_game_object)
+		::luabind::detail::drop_cached_instance(ai().script_engine().lua(), m_lua_game_object);
 	xr_delete(m_lua_game_object);
 	m_spawned = false;
 }

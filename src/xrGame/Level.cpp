@@ -1432,8 +1432,37 @@ int psLua_ParallelGCStep = 75;
 extern BOOL psLua_ParallelGC;
 extern BOOL psLua_ParallelGC_debug;
 
+// kt (#784, Anomaly/GAMMA/Monolith): the census of luabind's userdata by class (console lua_wrap_stats 1) - a
+// [kt wrap] report a minute: how many wrappers of engine objects and owned values (vector(), copies, Lua classes)
+// the scripts made, and how many pushes the instance cache answered. On the thread that runs Lua, like its counts.
+static void kt_wrap_report()
+{
+	static u32 since_ms = 0;
+	const u32 now = Device.dwTimeGlobal;
+	if (!::luabind::detail::g_kt_push_stats)
+	{
+		if (since_ms)
+		{
+			::luabind::detail::kt_push_report(nullptr, 0., 0); // drop what was counted
+			since_ms = 0;
+		}
+		return;
+	}
+	if (!since_ms)
+	{
+		::luabind::detail::kt_push_report(nullptr, 0., 0);
+		since_ms = now ? now : 1;
+		return;
+	}
+	if (now - since_ms < 60000)
+		return;
+	::luabind::detail::kt_push_report([](const char* line) { Msg("%s", line); }, (now - since_ms) / 1000., 25);
+	since_ms = now;
+}
+
 void CLevel::script_gc()
 {
+	kt_wrap_report();
 	if (mt_ph_commander)
 	{
 		PROF_EVENT("m_ph_commander");

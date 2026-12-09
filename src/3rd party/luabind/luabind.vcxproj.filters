@@ -40,6 +40,7 @@
     <ClInclude Include="detail\class_cache.hpp" />
     <ClInclude Include="detail\class_registry.hpp" />
     <ClInclude Include="detail\class_rep.hpp" />
+    <ClInclude Include="detail\instance_cache.hpp" />
     <ClInclude Include="detail\construct_rep.hpp" />
     <ClInclude Include="detail\constructor.hpp" />
     <ClInclude Include="detail\convert_to_lua.hpp" />

@@ -54,6 +54,7 @@ namespace luabind { namespace detail {
 			void* obj = lua_newuserdata(L, sizeof(object_rep));
 			// we send 0 as destructor since we know it will never be called
 			new(obj) object_rep(copied_obj, crep, object_rep::owner, delete_s<T>::apply);
+			kt_note_push(crep, kt_push_owned); // kt (#784): the census
 
 			// set the meta table
 			detail::getref(L, crep->metatable_ref());
@@ -79,6 +80,7 @@ namespace luabind { namespace detail {
 			void* obj = lua_newuserdata(L, sizeof(object_rep));
 			// we send 0 as destructor since we know it will never be called
 			new(obj) object_rep(copied_obj, crep, object_rep::owner, delete_s<T>::apply);
+			kt_note_push(crep, kt_push_owned); // kt (#784): the census
 
 			// set the meta table
 			detail::getref(L, crep->metatable_ref());

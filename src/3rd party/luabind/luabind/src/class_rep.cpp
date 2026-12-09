@@ -25,6 +25,12 @@
 #include <luabind/luabind.hpp>
 #include <utility>
 #include <luabind/detail/find_best_match.hpp>
+#include <luabind/detail/instance_cache.hpp>
+#include <algorithm>
+#include <cstdio>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 using namespace luabind::detail;
 
@@ -97,6 +103,7 @@ luabind::detail::class_rep::class_rep(LUABIND_TYPE_INFO type
 	, m_destructor(destructor)
 	, m_const_holder_destructor(const_holder_destructor)
 	, m_operator_cache(0)
+	, m_kt_cache_instances(false)
 {
 	assert(m_holder_alignment >= 1 && "internal error");
 
@@ -137,6 +144,7 @@ luabind::detail::class_rep::class_rep(lua_State* L, const char* name)
 	, m_destructor(0)
 	, m_const_holder_destructor(0)
 	, m_operator_cache(0)
+	, m_kt_cache_instances(false)
 {
 	lua_newtable(L);
 	m_table_ref.set(L);
@@ -164,6 +172,7 @@ std::pair<void*,void*> luabind::detail::class_rep::allocate(lua_State* L) const
 
 	char* mem = static_cast<char*>(lua_newuserdata(L, size));
 	char* ptr = mem + sizeof(object_rep) + padding;
+	kt_note_push(this, kt_push_owned); // kt (#784): the census
 
 	return std::pair<void*,void*>(mem,ptr);
 }
@@ -1602,3 +1611,148 @@ const class_rep::property_map& luabind::detail::class_rep::properties() const
 	return m_getters;
 }
 
+
+// kt (#784, Anomaly/GAMMA/Monolith): one Lua object per C++ instance for the classes that ask for it, and the
+// census of what luabind makes - see detail/instance_cache.hpp.
+namespace luabind { namespace detail
+{
+	int g_kt_instance_cache = 1;
+	int g_kt_push_stats = 0;
+
+	namespace
+	{
+		// the registry key of the cache table: the address of this byte, a light userdata
+		char kt_cache_key;
+
+		// leaves the cache table on the stack and returns true, or leaves nothing and returns false
+		bool kt_get_cache(lua_State* L)
+		{
+			lua_pushlightuserdata(L, &kt_cache_key);
+			lua_rawget(L, LUA_REGISTRYINDEX);
+			if (lua_istable(L, -1)) return true;
+			lua_pop(L, 1);
+			return false;
+		}
+
+		// The census, by class: keyed by the class_rep's address and never dereferenced after the name is
+		// taken (a class_rep dies with its lua_State, a report may come after). Lua runs on one thread at a time.
+		struct kt_census_row
+		{
+			std::string name;
+			unsigned long long n[kt_push_kinds];
+		};
+		std::unordered_map<const void*, kt_census_row>& kt_census()
+		{
+			static std::unordered_map<const void*, kt_census_row> rows;
+			return rows;
+		}
+	}
+
+	void kt_count_push(const class_rep* crep, kt_push_kind kind)
+	{
+		if (!crep) return;
+		auto& rows = kt_census();
+		auto it = rows.find(crep);
+		if (it == rows.end())
+		{
+			kt_census_row row;
+			row.name = crep->name() ? crep->name() : "?";
+			row.n[0] = row.n[1] = row.n[2] = 0;
+			it = rows.emplace(crep, std::move(row)).first;
+		}
+		++it->second.n[kind];
+	}
+
+	bool push_cached_instance(lua_State* L, const class_rep* crep, void* ptr)
+	{
+		if (!g_kt_instance_cache || !ptr || !crep || !crep->caches_instances()) return false;
+		if (!kt_get_cache(L)) return false;
+		lua_pushlightuserdata(L, ptr);
+		lua_rawget(L, -2);
+		// the same address may be another class's object (a first member, a base of another layout): only the
+		// wrapper made for this class and this pointer, and not a constant one, is handed out
+		object_rep* obj = lua_type(L, -1) == LUA_TUSERDATA ? static_cast<object_rep*>(lua_touserdata(L, -1)) : nullptr;
+		if (obj && obj->crep() == crep && obj->ptr() == ptr && !(obj->flags() & object_rep::constant))
+		{
+			lua_remove(L, -2); // the cache table
+			kt_note_push(crep, kt_push_hit);
+			return true;
+		}
+		lua_pop(L, 2);
+		return false;
+	}
+
+	void store_cached_instance(lua_State* L, const class_rep* crep, void* ptr)
+	{
+		if (!g_kt_instance_cache || !ptr || !crep || !crep->caches_instances()) return;
+		if (!kt_get_cache(L)) return;
+		// stack: wrapper, cache
+		lua_pushlightuserdata(L, ptr);
+		lua_pushvalue(L, -3);
+		lua_rawset(L, -3);
+		lua_pop(L, 1);
+	}
+
+	void drop_cached_instance(lua_State* L, void* ptr)
+	{
+		if (!L || !ptr) return;
+		if (!kt_get_cache(L)) return;
+		lua_pushlightuserdata(L, ptr);
+		lua_pushnil(L);
+		lua_rawset(L, -3);
+		lua_pop(L, 1);
+	}
+
+	void enable_instance_cache(lua_State* L, class_rep* crep)
+	{
+		if (!crep) return;
+		crep->set_caches_instances(true);
+		if (!kt_get_cache(L))
+		{
+			lua_pushlightuserdata(L, &kt_cache_key);
+			lua_newtable(L);
+			lua_rawset(L, LUA_REGISTRYINDEX);
+			kt_census().clear(); // a new lua_State: the old one's class_reps are gone
+		}
+		else
+			lua_pop(L, 1);
+	}
+
+	void kt_push_report(void (*out)(const char*), double seconds, int top)
+	{
+		auto& rows = kt_census();
+		if (!out || seconds <= 0.)
+		{
+			rows.clear();
+			return;
+		}
+		unsigned long long all[kt_push_kinds] = {0, 0, 0};
+		std::vector<std::pair<unsigned long long, const kt_census_row*>> order;
+		order.reserve(rows.size());
+		for (const auto& kv : rows)
+		{
+			for (int k = 0; k < kt_push_kinds; ++k) all[k] += kv.second.n[k];
+			order.emplace_back(kv.second.n[kt_push_ref] + kv.second.n[kt_push_owned], &kv.second);
+		}
+		std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+		char line[512];
+		const unsigned long long made = all[kt_push_ref] + all[kt_push_owned];
+		std::snprintf(line, sizeof(line),
+		              "[kt wrap] %.0f userdata a second by luabind over %.0f s: wrappers %.0f/s (%.1f%%), owned %.0f/s; "
+		              "cache answered %.0f/s (%.1f%% of pointer pushes); %u classes; cache %s",
+		              made / seconds, seconds, all[kt_push_ref] / seconds,
+		              made ? 100. * all[kt_push_ref] / made : 0., all[kt_push_owned] / seconds, all[kt_push_hit] / seconds,
+		              (all[kt_push_ref] + all[kt_push_hit]) ? 100. * all[kt_push_hit] / (all[kt_push_ref] + all[kt_push_hit]) : 0.,
+		              unsigned(rows.size()), g_kt_instance_cache ? "on" : "off");
+		out(line);
+		for (size_t i = 0; i < order.size() && int(i) < top; ++i)
+		{
+			const kt_census_row& r = *order[i].second;
+			std::snprintf(line, sizeof(line), "[kt wrap] %8.0f/s %5.1f%%  %-32s wrappers %.0f/s, owned %.0f/s, from cache %.0f/s",
+			              order[i].first / seconds, made ? 100. * order[i].first / made : 0., r.name.c_str(),
+			              r.n[kt_push_ref] / seconds, r.n[kt_push_owned] / seconds, r.n[kt_push_hit] / seconds);
+			out(line);
+		}
+		rows.clear();
+	}
+}}
