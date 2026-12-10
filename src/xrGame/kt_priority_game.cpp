@@ -314,6 +314,15 @@ void wanted(u16 id)
 		s_wanted[id] = now;
 		CSE_ALifeDynamicObject* o = ai().get_alife() ? ai().alife().objects().object(id, true) : nullptr;
 		s_wanted_metres[id] = o ? Device.vCameraPosition.distance_to(o->o_Position) : -1.f;
+		// a squad asks for its members: they appear by their own ids (the stand, 10.12: no npc_enemy line at all -
+		// the hostile come in squads)
+		if (CSE_ALifeOnlineOfflineGroup* squad = smart_cast<CSE_ALifeOnlineOfflineGroup*>(o))
+			for (const auto& member : squad->squad_members())
+			{
+				s_wanted[member.first] = now;
+				s_asked_last[member.first] = now;
+				s_wanted_metres[member.first] = Device.vCameraPosition.distance_to(member.second->o_Position);
+			}
 	}
 }
 void forget(u16 id) { s_wanted[id] = 0; }
