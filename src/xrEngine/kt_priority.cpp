@@ -34,6 +34,9 @@ bool apply_preset(LPCSTR name)
 {
 	string_path path;
 	FS.update_path(path, "$game_config$", "kt_priority.ltx");
+	// without the file the set "default" is the built-in numbers: nothing to say (bench 10.12: a mod without the file)
+	if (name && !xr_strcmp(name, "default") && !FS.exist(path))
+		return false;
 	if (!name || !name[0] || !FS.exist(path))
 	{
 		Msg("! [kt priority] no set %s: %s", name ? name : "", FS.exist(path) ? "an empty name" : "no configs\\kt_priority.ltx");
