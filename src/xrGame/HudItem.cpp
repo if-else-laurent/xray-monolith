@@ -952,9 +952,36 @@ attachable_hud_item* CHudItem::HudItemData()
 		m_attachable = xr_new<attachable_hud_item>(g_player_hud);
 		m_attachable->m_parent_hud_item = this;
 		m_attachable->load(hud_sect);
+
+		// kt (#806): bones a script set before the model existed, in the order it set them
+		IKinematics* k = m_attachable->m_model;
+		if (k)
+			for (const kt_hud_bone& b : m_kt_hud_bones)
+			{
+				const u16 id = k->LL_BoneID(b.name);
+				if (id != BI_NONE && b.visible != !!k->LL_GetBoneVisible(id))
+					k->LL_SetBoneVisible(id, b.visible, b.recursive);
+			}
+		m_kt_hud_bones.clear();
 	}
 
 	return m_attachable;
+}
+
+bool CHudItem::KtDeferHudBone(LPCSTR bone_name, bool bVisibility, bool bRecursive)
+{
+	if (m_attachable || !g_player_hud || !bone_name || !xr_strlen(bone_name))
+		return false;
+
+	const shared_str name = bone_name;
+	for (auto it = m_kt_hud_bones.begin(); it != m_kt_hud_bones.end(); ++it)
+		if (it->name == name)
+		{
+			m_kt_hud_bones.erase(it);
+			break;
+		}
+	m_kt_hud_bones.push_back({ name, bVisibility, bRecursive });
+	return true;
 }
 
 bool CHudItem::IsAttachedToHUD()

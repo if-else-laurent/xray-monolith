@@ -534,6 +534,18 @@ void CScriptGameObject::set_bone_visible(u16 bone_id, bool bVisibility, bool bRe
 		k->LL_SetBoneVisible(bone_id, bVisibility, bRecursive);
 }
 
+// kt (#806): by name, a HUD bone of an item without its HUD model yet is remembered, not a reason to load the model
+void CScriptGameObject::set_bone_visible(LPCSTR bone_name, bool bVisibility, bool bRecursive, bool bHud)
+{
+	if (bHud)
+	{
+		CHudItem* itm = smart_cast<CHudItem*>(&object());
+		if (itm && itm->KtDeferHudBone(bone_name, bVisibility, bRecursive))
+			return;
+	}
+	set_bone_visible(bone_id(bone_name, bHud), bVisibility, bRecursive, bHud);
+}
+
 bool CScriptGameObject::is_bone_visible(u16 bone_id, bool bHud)
 {
 	if (bone_id == BI_NONE) return false;
