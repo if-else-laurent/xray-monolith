@@ -73,7 +73,7 @@ void IGame_ObjectPool::prefetch ()
 {
 R_ASSERT (map_POOL.empty());
 
-size_t mem_0 = Memory.mem_usage();
+size_t mem_0 = Memory.mem_usage(false);
 float p_time = 1000.f*Device.GetTimerGlobal()->GetElapsed_sec();
 int p_count = 0;
 ::Render->model_Logging (FALSE);
@@ -100,7 +100,7 @@ map_POOL.insert (mk_pair(pObject->cNameSect(),pObject));
 // out statistic
 ::Render->model_Logging (TRUE);
 p_time = 1000.f*Device.GetTimerGlobal()->GetElapsed_sec() - p_time;
-size_t p_mem = Memory.mem_usage() - mem_0;
+size_t p_mem = Memory.mem_usage(false) - mem_0;
 if (p_count){
 float a_time = float(p_time)/float(p_count);
 Msg ("* [Object-prefetch] objects: %d", p_count);
