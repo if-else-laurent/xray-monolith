@@ -973,6 +973,8 @@ bool CHudItem::KtDeferHudBone(LPCSTR bone_name, bool bVisibility, bool bRecursiv
 	if (m_attachable || !g_player_hud || !bone_name || !xr_strlen(bone_name))
 		return false;
 
+	// the latest call for a bone replaces its earlier one and goes last, so the list does not grow on every update;
+	// known difference: a recursive parent set again after its child was set comes after the child now (rare)
 	const shared_str name = bone_name;
 	for (auto it = m_kt_hud_bones.begin(); it != m_kt_hud_bones.end(); ++it)
 		if (it->name == name)
