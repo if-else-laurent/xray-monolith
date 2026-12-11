@@ -625,8 +625,14 @@ void CRenderDevice::on_idle()
 
 		time_span = std::chrono::duration_cast<std::chrono::duration<float>>(tcurrentf - tlastf);
 		const double kt_limit_from = kt_journal_now(); // kt (#685): the limiter's spin, part of no stage
+		// kt (#797, Anomaly/GAMMA/Monolith): the wait slept nowhere - it spun the clock on a whole core for the rest
+		// of each frame (and in the main menu and the pause), so r__framelimit 60 cooled nothing: the user's Mac ran
+		// 200 % CPU at 56 frames a second as at 73 uncapped (10.12, Mac 1). Now it sleeps in 1 ms steps while more
+		// than 2 ms are left (the core sets timeBeginPeriod(1)) and spins only the last ones, for the same pacing.
 		while (time_span.count() < rr)
 		{
+			if (rr - time_span.count() > 0.002f)
+				Sleep(1);
 			tcurrentf = std::chrono::high_resolution_clock::now();
 			time_span = std::chrono::duration_cast<std::chrono::duration<float>>(tcurrentf - tlastf);
 		}

@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "xrSheduler.h"
 #include "xr_object.h"
+#include "IGame_Level.h"
+#include <typeinfo>
 
 #include "../xrCore/profiler.h"
 
@@ -375,6 +377,7 @@ void CSheduler::ProcessStep()
 	static xr_vector<Item> ItemsProcessed;
 	ItemsProcessed.clear();
 	int i = 0;
+	g_kt_frame.sched_step_thread = GetCurrentThreadId(); // kt (#791): the binders and stalkers count only inside the loop
 	{
 		for (i = 0; i < ItemsBatch.size(); ++i)
 		{
@@ -404,7 +407,27 @@ void CSheduler::ProcessStep()
 			u32 dwUpdate = dwMin + iFloor(float(dwMax - dwMin) * scale);
 			clamp(dwUpdate, u32(_max(dwMin, u32(20))), dwMax);
 
+			// kt (#791): the journal's scheduler columns - whose updates this step went on, by class
+			const bool kt_on = g_kt_frame.journal && g_kt_frame.main_thread;
+			const char* kt_class = kt_on ? typeid(*T.Object).name() : nullptr;
+			CTimer kt_timer;
+			if (kt_on) kt_timer.Start();
+
 			T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(_max(u32(T.Object->shedule.t_max), u32(1000)))));
+
+			if (kt_on)
+			{
+				const float kt_ms = kt_timer.GetElapsed_sec() * 1000.f;
+				g_kt_frame.sched_add(kt_class, kt_ms);
+				if (kt_ms > g_kt_frame.sched_worst_ms)
+				{
+					string128 what;
+					CObject* O = dynamic_cast<CObject*>(T.Object);
+					xr_sprintf(what, "%s:%s", strncmp(kt_class, "class ", 6) ? kt_class : kt_class + 6,
+					           O ? O->cNameSect().c_str() : T.Object->shedule_Name().c_str());
+					g_kt_frame.worst(kt_ms, g_kt_frame.sched_worst_ms, g_kt_frame.sched_worst, sizeof(g_kt_frame.sched_worst), what);
+				}
+			}
 
 			// Fill item structure
 			Item TNext;
@@ -417,6 +440,7 @@ void CSheduler::ProcessStep()
 			m_current_step_obj = NULL;
 		}
 	}
+	g_kt_frame.sched_step_thread = 0;
 
 	if (SchedulerLog)
 		Msg("Sheduler: cycles_start[%llu] cycles_limit[%llu] qpc_freq[%llu] Target[%f] psShedulerReaction[%f] NewTarget[%f] ItemsCount[%d] ItemsBatch[%d], ItemsActuallyProcessed [%d]",
@@ -498,6 +522,14 @@ void CSheduler::UpdateRT()
 	PROF_EVENT();
 
 	// Realtime priority
+	// kt (#791): the realtime objects (the actor) and their binders' scripts, apart from the scheduled ones
+	const bool kt_on = g_kt_frame.journal && g_kt_frame.main_thread;
+	CTimer kt_timer;
+	if (kt_on)
+	{
+		kt_timer.Start();
+		g_kt_frame.sched_rt_thread = GetCurrentThreadId();
+	}
 	m_processing_nowRT = true;
 	u32 dwTime = Device.dwTimeGlobal;
 	for (u32 it = 0; it < ItemsRT.size(); it++)
@@ -519,6 +551,11 @@ void CSheduler::UpdateRT()
 		T.dwTimeOfLastExecute = dwTime;
 	}
 	m_processing_nowRT = false;
+	if (kt_on)
+	{
+		g_kt_frame.sched_rt_thread = 0;
+		g_kt_frame.rt_ms += kt_timer.GetElapsed_sec() * 1000.f;
+	}
 }
 
 void CSheduler::UpdateDeferred()
@@ -543,7 +580,14 @@ void CSheduler::UpdateFinalize()
 	Device.Statistic->fShedulerLoad = psShedulerCurrent;
 
 	// Finalize
-	internal_Registration();
+	{
+		// kt (#791): the registration queue's share of gt_sheduler
+		const bool kt_on = g_kt_frame.journal && g_kt_frame.main_thread;
+		CTimer kt_timer;
+		if (kt_on) kt_timer.Start();
+		internal_Registration();
+		if (kt_on) g_kt_frame.sched_reg_ms += kt_timer.GetElapsed_sec() * 1000.f;
+	}
 	Device.Statistic->Sheduler.End();
 }
 

@@ -865,12 +865,16 @@ void CInventory::Update()
 			}
 
 			// demonized: add on changed slot callback
+			// kt (#804): only for the actor, as its name says. Every stalker's first update after a load changes
+			// its slot too, and the mods' handlers (3DSS and others, all written for the player's weapon) set shaders
+			// and visuals of the NPC's weapon there: 75-490 ms a stalker, models loaded inside (GAMMA copy, 10.12).
+			const bool kt_actor_slot = smart_cast<CActor*>(m_pOwner) != nullptr;
 			::luabind::functor<void> funct;
-			auto prev_obj = ActiveItem() ? ActiveItem()->object().lua_game_object() : NULL;
+			auto prev_obj = kt_actor_slot && ActiveItem() ? ActiveItem()->object().lua_game_object() : NULL;
 			auto prev_slot = m_iActiveSlot;
 			m_iActiveSlot = GetNextActiveSlot();
-			auto obj = ActiveItem() ? ActiveItem()->object().lua_game_object() : NULL;
-			if (ai().script_engine().functor("_G.CActor_OnChangedSlot", funct))
+			auto obj = kt_actor_slot && ActiveItem() ? ActiveItem()->object().lua_game_object() : NULL;
+			if (kt_actor_slot && ai().script_engine().functor("_G.CActor_OnChangedSlot", funct))
 			{
 				funct(m_iActiveSlot, obj, prev_slot, prev_obj);
 			}

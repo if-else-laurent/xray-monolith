@@ -1739,6 +1739,8 @@ void CScriptGameObject::SetBoneVisible(LPCSTR bone_name, bool bVisibility, bool 
 	IKinematics* k = nullptr;
 
 	CHudItem* itm = smart_cast<CHudItem*>(&object());
+	if (bHud && itm && itm->KtDeferHudBone(bone_name, bVisibility, bRecursive)) // kt (#806)
+		return;
 	if (bHud && itm && itm->HudItemData())
 		k = itm->HudItemData()->m_model;
 	else

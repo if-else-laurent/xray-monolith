@@ -124,6 +124,8 @@ protected:
 	};
 
 	attachable_hud_item* m_attachable;
+	struct kt_hud_bone { shared_str name; bool visible; bool recursive; };
+	xr_vector<kt_hud_bone> m_kt_hud_bones; // kt (#806): HUD bone visibility set before the HUD model exists
 
 	float m_fLR_CameraFactor; // Фактор бокового наклона худа при ходьбе [-1; +1]
 	float m_fLR_MovingFactor; // Фактор бокового наклона худа при движении камеры [-1; +1]
@@ -215,6 +217,10 @@ public:
 	IC void RenderHud(BOOL B) { m_huditem_flags.set(fl_renderhud, B); }
 	IC BOOL RenderHud() { return m_huditem_flags.test(fl_renderhud); }
 	attachable_hud_item* HudItemData();
+	// kt (#806): a script hides or shows a HUD bone of an item whose HUD model is not made yet (a weapon of an NPC,
+	// on the ground, in a box) - remember the bone by name and apply it when HudItemData() really makes the model,
+	// instead of loading the HUD model for nothing. Returns false when the model already exists (set it as before).
+	bool KtDeferHudBone(LPCSTR bone_name, bool bVisibility, bool bRecursive);
 	bool IsAttachedToHUD();
 	virtual bool ParentIsActor();
 	virtual float GetNearWallRange();

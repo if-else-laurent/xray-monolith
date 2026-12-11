@@ -412,7 +412,7 @@ public:
             return;
         }
 
-		full_memory_stats();
+		full_memory_stats(false);
 	}
 };
 

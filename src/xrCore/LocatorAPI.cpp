@@ -752,7 +752,7 @@ void CLocatorAPI::_initialize(u32 flags, LPCSTR target_folder, LPCSTR fs_name)
 	CTimer t;
 	t.Start();
 	Log("Initializing File System...");
-	size_t M1 = Memory.mem_usage();
+	size_t M1 = Memory.mem_usage(false);
 
 	m_Flags.set(flags, TRUE);
 
@@ -843,7 +843,7 @@ void CLocatorAPI::_initialize(u32 flags, LPCSTR target_folder, LPCSTR fs_name)
 
 
 	Msg("File System Ready...");
-	size_t M2 = Memory.mem_usage();
+	size_t M2 = Memory.mem_usage(false);
 	Msg("FS: %d files cached %d archives, %lldKb memory used.", m_files.size(), m_archives.size(), (M2 - M1) / 1024);
 
 	m_Flags.set(flReady, TRUE);
