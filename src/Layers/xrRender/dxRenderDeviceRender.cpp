@@ -17,10 +17,10 @@ struct KtGpuTimer
 	u32 frame[ring];
 	bool issued[ring];
 	u32 at;
-	u32 equal; // answers in a row with begin == end (DXMT), while no answer ever gave a time
-	bool ready, failed, open, said_lost, said_disjoint, timed;
-	KtGpuTimer() : at(0), equal(0), ready(false), failed(false), open(false), said_lost(false), said_disjoint(false),
-	               timed(false)
+	u32 equal, timed; // of the first answers: begin == end (DXMT's command buffer time) and with a time
+	bool ready, failed, open, said_lost, said_disjoint;
+	KtGpuTimer() : at(0), equal(0), timed(0), ready(false), failed(false), open(false), said_lost(false),
+	               said_disjoint(false)
 	{
 		ZeroMemory(disjoint, sizeof(disjoint));
 		ZeroMemory(begin, sizeof(begin));
@@ -104,18 +104,31 @@ struct KtGpuTimer
 					    dj.Disjoint ? "disjoint" : t1 == t0 ? "begin and end equal - DXMT's command buffer time" : "no frequency or end before begin");
 				said_disjoint = true;
 				// kt (#745, engine-contract 06.12): under DXMT every End(TIMESTAMP) also ends the open Metal pass -
-				// twice a frame for nothing; once begin == end keeps coming and no frame was ever timed, stop asking
-				if (t1 == t0 && !dj.Disjoint && !timed && ++equal >= 8)
+				// twice a frame for nothing. Judged on the first 32 answers: off when 8 gave begin == end before any
+				// gave a time, or when at least 3 of 4 did (a heavy frame DXMT splits into two buffers gives t1 > t0)
+				if (t1 == t0 && !dj.Disjoint && equal + timed < 32)
 				{
-					Msg("* [kt journal] GPU timestamps off for this run: %u frames gave begin == end", equal);
-					drop();
-					failed = true; // sticky: make() does not create them again, also after a device reset
-					return;
+					++equal;
+					if ((equal >= 8 && !timed) || (equal + timed == 32 && equal >= 24))
+					{
+						Msg("* [kt journal] GPU timestamps off for this run: %u of %u answers gave begin == end", equal,
+						    equal + timed);
+						drop();
+						failed = true; // sticky: make() does not create them again, also after DestroyHW
+						g_kt_frame.gpu_ms = 0.f;
+						return;
+					}
 				}
 				continue;
 			}
-			timed = true;
-			equal = 0;
+			if (equal + timed < 32 && ++timed && equal + timed == 32 && equal >= 24)
+			{
+				Msg("* [kt journal] GPU timestamps off for this run: %u of 32 answers gave begin == end", equal);
+				drop();
+				failed = true;
+				g_kt_frame.gpu_ms = 0.f;
+				return;
+			}
 			g_kt_frame.gpu_ms = float(double(t1 - t0) * 1000.0 / double(dj.Frequency));
 			g_kt_frame.gpu_lag = Device.dwFrame - frame[i];
 		}
