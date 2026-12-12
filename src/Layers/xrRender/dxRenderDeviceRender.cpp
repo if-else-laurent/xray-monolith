@@ -89,13 +89,18 @@ struct KtGpuTimer
 	}
 	void stop()
 	{
-		if (!ready || !open) return;
-		open = false;
-		HW.pContext->End(end[at]);
-		HW.pContext->End(disjoint[at]);
-		issued[at] = true;
-		frame[at] = Device.dwFrame;
-		at = (at + 1) % ring;
+		if (!ready) return;
+		if (open)
+		{
+			open = false;
+			HW.pContext->End(end[at]);
+			HW.pContext->End(disjoint[at]);
+			issued[at] = true;
+			frame[at] = Device.dwFrame;
+			at = (at + 1) % ring;
+		}
+		// kt (#745): read the ring every frame, not only on a frame that issued a pair - start() skips a frame while
+		// its set waits, so with all four waiting (DXMT, 12.12) nothing read them again and gpu stayed 0 for the run
 		// the oldest issued set, if the GPU is done with it
 		for (int k = 0; k < ring; k++)
 		{
