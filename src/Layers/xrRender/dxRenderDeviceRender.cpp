@@ -17,16 +17,37 @@ struct KtGpuTimer
 	u32 frame[ring];
 	bool issued[ring];
 	u32 at;
-	u32 equal, timed; // of the first answers: begin == end (DXMT's command buffer time) and with a time
+	enum { kt_lost, kt_disjoint, kt_equal, kt_before, kt_timed, kt_kinds };
+	u32 answers[kt_kinds]; // of the first 32 freed sets, by what they gave (#745)
 	bool ready, failed, open, said_lost, said_disjoint;
-	KtGpuTimer() : at(0), equal(0), timed(0), ready(false), failed(false), open(false), said_lost(false),
-	               said_disjoint(false)
+	KtGpuTimer() : at(0), ready(false), failed(false), open(false), said_lost(false), said_disjoint(false)
 	{
 		ZeroMemory(disjoint, sizeof(disjoint));
 		ZeroMemory(begin, sizeof(begin));
 		ZeroMemory(end, sizeof(end));
 		ZeroMemory(frame, sizeof(frame));
 		ZeroMemory(issued, sizeof(issued));
+		ZeroMemory(answers, sizeof(answers));
+	}
+	// kt (#745, engine-contract 06.12): under DXMT every End(TIMESTAMP) also ends the open Metal pass, twice a frame.
+	// In a level of the world its answers give no time (begin == end or end before begin: DXMT's command buffer
+	// time), in the plain game about 2 of 3 do (12.12). Judged on the first 32 freed sets: off for the run when 8
+	// gave no time and none did, or fewer than 8 of 32 did; on a real D3D11 driver nearly every one gives a time.
+	bool judge(int kind)
+	{
+		u32 n = 0;
+		for (int k = 0; k < kt_kinds; k++) n += answers[k];
+		if (n >= 32) return false;
+		++answers[kind];
+		++n;
+		const u32 t = answers[kt_timed];
+		if (!((n >= 8 && !t) || (n == 32 && t < 8))) return false;
+		Msg("* [kt journal] GPU timestamps off for this run: of %u answers %u gave a time (equal %u, end before begin %u, "
+		    "disjoint %u, none %u)", n, t, answers[kt_equal], answers[kt_before], answers[kt_disjoint], answers[kt_lost]);
+		drop();
+		failed = true; // sticky: make() does not create them again, also after DestroyHW
+		g_kt_frame.gpu_ms = 0.f;
+		return true;
 	}
 	bool make()
 	{
@@ -93,6 +114,7 @@ struct KtGpuTimer
 				if (!said_lost) Msg("* [kt journal] a GPU timestamp got no answer (hr %08x, %u frames): such frames keep gpu 0",
 				                    u32(hr), Device.dwFrame - frame[i]);
 				said_lost = true;
+				if (judge(kt_lost)) return;
 				continue;
 			}
 			if (dj.Disjoint || !dj.Frequency || t1 <= t0)
@@ -103,32 +125,10 @@ struct KtGpuTimer
 					Msg("* [kt journal] GPU timestamps give no frame time (%s): gpu stays 0",
 					    dj.Disjoint ? "disjoint" : t1 == t0 ? "begin and end equal - DXMT's command buffer time" : "no frequency or end before begin");
 				said_disjoint = true;
-				// kt (#745, engine-contract 06.12): under DXMT every End(TIMESTAMP) also ends the open Metal pass -
-				// twice a frame for nothing. Judged on the first 32 answers: off when 8 gave begin == end before any
-				// gave a time, or when at least 3 of 4 did (a heavy frame DXMT splits into two buffers gives t1 > t0)
-				if (t1 == t0 && !dj.Disjoint && equal + timed < 32)
-				{
-					++equal;
-					if ((equal >= 8 && !timed) || (equal + timed == 32 && equal >= 24))
-					{
-						Msg("* [kt journal] GPU timestamps off for this run: %u of %u answers gave begin == end", equal,
-						    equal + timed);
-						drop();
-						failed = true; // sticky: make() does not create them again, also after DestroyHW
-						g_kt_frame.gpu_ms = 0.f;
-						return;
-					}
-				}
+				if (judge(dj.Disjoint ? kt_disjoint : t1 == t0 ? kt_equal : kt_before)) return;
 				continue;
 			}
-			if (equal + timed < 32 && ++timed && equal + timed == 32 && equal >= 24)
-			{
-				Msg("* [kt journal] GPU timestamps off for this run: %u of 32 answers gave begin == end", equal);
-				drop();
-				failed = true;
-				g_kt_frame.gpu_ms = 0.f;
-				return;
-			}
+			if (judge(kt_timed)) return;
 			g_kt_frame.gpu_ms = float(double(t1 - t0) * 1000.0 / double(dj.Frequency));
 			g_kt_frame.gpu_lag = Device.dwFrame - frame[i];
 		}
