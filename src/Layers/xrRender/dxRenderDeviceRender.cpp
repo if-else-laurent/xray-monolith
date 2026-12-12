@@ -17,8 +17,10 @@ struct KtGpuTimer
 	u32 frame[ring];
 	bool issued[ring];
 	u32 at;
-	bool ready, failed, open, said_lost, said_disjoint;
-	KtGpuTimer() : at(0), ready(false), failed(false), open(false), said_lost(false), said_disjoint(false)
+	u32 equal; // answers in a row with begin == end (DXMT), while no answer ever gave a time
+	bool ready, failed, open, said_lost, said_disjoint, timed;
+	KtGpuTimer() : at(0), equal(0), ready(false), failed(false), open(false), said_lost(false), said_disjoint(false),
+	               timed(false)
 	{
 		ZeroMemory(disjoint, sizeof(disjoint));
 		ZeroMemory(begin, sizeof(begin));
@@ -101,8 +103,19 @@ struct KtGpuTimer
 					Msg("* [kt journal] GPU timestamps give no frame time (%s): gpu stays 0",
 					    dj.Disjoint ? "disjoint" : t1 == t0 ? "begin and end equal - DXMT's command buffer time" : "no frequency or end before begin");
 				said_disjoint = true;
+				// kt (#745, engine-contract 06.12): under DXMT every End(TIMESTAMP) also ends the open Metal pass -
+				// twice a frame for nothing; once begin == end keeps coming and no frame was ever timed, stop asking
+				if (t1 == t0 && !dj.Disjoint && !timed && ++equal >= 8)
+				{
+					Msg("* [kt journal] GPU timestamps off for this run: %u frames gave begin == end", equal);
+					drop();
+					failed = true; // sticky: make() does not create them again, also after a device reset
+					return;
+				}
 				continue;
 			}
+			timed = true;
+			equal = 0;
 			g_kt_frame.gpu_ms = float(double(t1 - t0) * 1000.0 / double(dj.Frequency));
 			g_kt_frame.gpu_lag = Device.dwFrame - frame[i];
 		}
