@@ -271,16 +271,18 @@ void CDialogHolder::OnFrame()
 			w->Update();
 			return;
 		}
+		// class and name before the call: a window may go away in its own Update (engine-contract 13.12)
+		LPCSTR cls = typeid(*w).name();
+		const shared_str wnd_name = w->WindowName();
 		CTimer timer;
 		timer.Start();
 		w->Update();
 		const float ms = timer.GetElapsed_sec() * 1000.f;
 		if (ms > g_kt_frame.ui_worst_ms)
 		{
-			LPCSTR cls = typeid(*w).name();
 			if (!strncmp(cls, "class ", 6)) cls += 6;
-			string128 name;
-			xr_sprintf(name, "%s:%s", cls, w->WindowName().size() ? w->WindowName().c_str() : "-");
+			string128 name; // a mod names its window: both cut, vsprintf_s would end the game on an overflow
+			xr_sprintf(name, "%.60s:%.60s", cls, wnd_name.size() ? wnd_name.c_str() : "-");
 			g_kt_frame.worst(ms, g_kt_frame.ui_worst_ms, g_kt_frame.ui_worst, sizeof(g_kt_frame.ui_worst), name);
 		}
 	};

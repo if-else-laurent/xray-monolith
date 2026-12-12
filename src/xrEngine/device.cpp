@@ -847,13 +847,14 @@ void CRenderDevice::FrameMove()
 		// kt (#770): which pureFrame took `logic` - the dearest one's class goes to the frame journal (frame_what)
 		Device.seqFrame.ProcessEach(rp_Frame, [](RP_FUNC* f, void* o)
 		{
+			// the class before the call: an object may go away in its own OnFrame (engine-contract 13.12)
+			LPCSTR name = typeid(*static_cast<pureFrame*>(o)).name();
 			CTimer timer;
 			timer.Start();
 			f(o);
 			const float ms = timer.GetElapsed_sec() * 1000.f;
 			if (ms > g_kt_frame.frame_worst_ms)
 			{
-				LPCSTR name = typeid(*static_cast<pureFrame*>(o)).name();
 				if (!strncmp(name, "class ", 6)) name += 6;
 				g_kt_frame.worst(ms, g_kt_frame.frame_worst_ms, g_kt_frame.frame_worst, sizeof(g_kt_frame.frame_worst), name);
 			}
