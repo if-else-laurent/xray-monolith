@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include <typeinfo> // kt (#770): the frame journal names the dearest pureFrame
 #include "../xrCDB/frustum.h"
 #include "xr_ioconsole.h"
 #include "xr_input.h"
@@ -841,7 +842,26 @@ void CRenderDevice::FrameMove()
 	Statistic->EngineTOTAL.Begin();
 
 	START_PROFILE("Process seqFrame");
-	Device.seqFrame.Process(rp_Frame);
+	if (g_kt_frame.counting())
+	{
+		// kt (#770): which pureFrame took `logic` - the dearest one's class goes to the frame journal (frame_what)
+		Device.seqFrame.ProcessEach(rp_Frame, [](RP_FUNC* f, void* o)
+		{
+			// the class before the call: an object may go away in its own OnFrame (engine-contract 13.12)
+			LPCSTR name = typeid(*static_cast<pureFrame*>(o)).name();
+			CTimer timer;
+			timer.Start();
+			f(o);
+			const float ms = timer.GetElapsed_sec() * 1000.f;
+			if (ms > g_kt_frame.frame_worst_ms)
+			{
+				if (!strncmp(name, "class ", 6)) name += 6;
+				g_kt_frame.worst(ms, g_kt_frame.frame_worst_ms, g_kt_frame.frame_worst, sizeof(g_kt_frame.frame_worst), name);
+			}
+		});
+	}
+	else
+		Device.seqFrame.Process(rp_Frame);
 	STOP_PROFILE;
 	
 	g_bLoaded = TRUE;

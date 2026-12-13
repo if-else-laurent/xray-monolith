@@ -96,6 +96,23 @@ public:
 		else Resort();
 	};
 
+	// kt (#770): Process with each call wrapped by `each(f, object)` - the frame journal times them one by one
+	template <class Each>
+	void ProcessEach(RP_FUNC* f, Each each)
+	{
+		in_process = true;
+		if (R.empty()) return;
+		if (R[0].Prio == REG_PRIORITY_CAPTURE) each(f, R[0].Object);
+		else
+		{
+			for (u32 i = 0; i < R.size(); i++)
+				if (R[i].Prio != REG_PRIORITY_INVALID)
+					each(f, R[i].Object);
+		}
+		if (changed) Resort();
+		in_process = false;
+	}
+
 	void Process(RP_FUNC* f)
 	{
 		in_process = true;

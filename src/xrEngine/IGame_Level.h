@@ -497,6 +497,10 @@ struct ENGINE_API KtFrameCost
 		sched_class_ms[sched_slots - 1] += t;
 		sched_class_n[sched_slots - 1]++;
 	}
+	// kt (#770): what `logic` went on - the dearest pureFrame of seqFrame (its class) and the dearest window of the UI
+	// that updated this frame (class and window name: the inventory, a script's dialog), main thread only
+	float frame_worst_ms, ui_worst_ms;
+	string128 frame_worst, ui_worst;
 	void worst(float ms, float& worst_ms, char* name, size_t size, LPCSTR what)
 	{
 		if (ms <= worst_ms) return;
@@ -525,8 +529,6 @@ struct ENGINE_API KtFrameCost
 		gpu_ms = 0.f;
 		gpu_lag = 0;
 		// shader_n and shader_us are taken by the journal (InterlockedExchange): they are added to from any thread
-		shader_worst_ms = texture_worst_ms = model_worst_ms = 0.f;
-		shader_worst[0] = texture_worst[0] = model_worst[0] = 0;
 		ZeroMemory(stalker_ms, sizeof(stalker_ms));
 		rt_ms = rt_lua_ms = 0.f;
 		sched_n = 0;
@@ -535,6 +537,8 @@ struct ENGINE_API KtFrameCost
 		ZeroMemory(sched_class, sizeof(sched_class));
 		ZeroMemory(sched_class_ms, sizeof(sched_class_ms));
 		ZeroMemory(sched_class_n, sizeof(sched_class_n));
+		shader_worst_ms = texture_worst_ms = model_worst_ms = frame_worst_ms = ui_worst_ms = 0.f;
+		shader_worst[0] = texture_worst[0] = model_worst[0] = frame_worst[0] = ui_worst[0] = 0;
 	}
 	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), shader_n(0), shader_us(0), perf_s(60.f), journal(true) { note[0] = 0; sched_step_thread = sched_rt_thread = 0; reset(); }
 	float perf_s; // -kt_perf_log <s>: the [kt perf] line of all frames every so many seconds, 0 off
