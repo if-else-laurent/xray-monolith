@@ -57,6 +57,7 @@ public:
 };
 
 void kt_online_forget(); // kt (#772), alife_dynamic_object.cpp
+void kt_off_world_returns_forget(); // kt (#866), alife_online_offline_group.cpp
 
 CALifeUpdateManager::CALifeUpdateManager(xrServer* server, LPCSTR section) :
 	CALifeSwitchManager(server, section),
@@ -65,6 +66,7 @@ CALifeUpdateManager::CALifeUpdateManager(xrServer* server, LPCSTR section) :
 	CALifeSimulatorBase(server, section)
 {
 	kt_online_forget(); // kt (#772)
+	kt_off_world_returns_forget(); // kt (#866)
 	shedule.t_min = pSettings->r_s32(section, "schedule_min");
 	shedule.t_max = pSettings->r_s32(section, "schedule_max");
 	shedule_register();
@@ -300,6 +302,7 @@ void CALifeUpdateManager::load(LPCSTR game_name, bool no_assert, bool new_only)
 {
 	PROF_EVENT("Load Alife Simulator");
 	kt_online_forget(); // kt (#772)
+	kt_off_world_returns_forget(); // kt (#866)
 	//	g_pGamePersistent->LoadTitle		("st_loading_alife_simulator");
 	g_pGamePersistent->LoadTitle();
 
