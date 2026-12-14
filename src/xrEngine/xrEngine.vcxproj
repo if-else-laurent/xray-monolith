@@ -950,6 +950,7 @@
     <ClInclude Include="GameMtlLib.h" />
     <ClInclude Include="ICollidable.h" />
     <ClInclude Include="IGame_Level.h" />
+    <ClInclude Include="kt_frame_cost.h" />
     <ClInclude Include="IGame_ObjectPool.h" />
     <ClInclude Include="IGame_Persistent.h" />
     <ClInclude Include="IInputReceiver.h" />
@@ -1068,6 +1069,7 @@
     <ClCompile Include="GameMtlLib_Engine.cpp" />
     <ClCompile Include="ICollidable.cpp" />
     <ClCompile Include="IGame_Level.cpp" />
+    <ClCompile Include="kt_frame_cost.cpp" />
     <ClCompile Include="IGame_Level_check_textures.cpp" />
     <ClCompile Include="IGame_ObjectPool.cpp" />
     <ClCompile Include="IGame_Persistent.cpp" />

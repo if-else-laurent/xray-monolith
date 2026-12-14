@@ -6,6 +6,7 @@
 #include "iinputreceiver.h"
 #include "xr_object_list.h"
 #include "../xrcdb/xr_area.h"
+#include "kt_frame_cost.h" // kt (#905): the frame journal, without the world
 
 // refs
 class ENGINE_API CCameraManager;
