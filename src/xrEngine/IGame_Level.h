@@ -509,6 +509,11 @@ struct ENGINE_API KtFrameCost
 	float level_ms[lp_count];
 	float obj_worst_ms;
 	string128 obj_worst;
+	// kt (#884): the game events CLevel::ProcessGameEvents ran this frame and the dearest one: "ev<GE_ type>:<section of
+	// the object it went to>", "spawn" or "msg<M_ id>"
+	u32 event_n;
+	float event_worst_ms;
+	string128 event_worst;
 	void worst(float ms, float& worst_ms, char* name, size_t size, LPCSTR what)
 	{
 		if (ms <= worst_ms) return;
@@ -549,6 +554,9 @@ struct ENGINE_API KtFrameCost
 		ZeroMemory(level_ms, sizeof(level_ms));
 		obj_worst_ms = 0.f;
 		obj_worst[0] = 0;
+		event_n = 0;
+		event_worst_ms = 0.f;
+		event_worst[0] = 0;
 		shader_worst[0] = texture_worst[0] = model_worst[0] = frame_worst[0] = ui_worst[0] = 0;
 	}
 	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), shader_n(0), shader_us(0), perf_s(60.f), journal(true) { note[0] = 0; sched_step_thread = sched_rt_thread = 0; reset(); }

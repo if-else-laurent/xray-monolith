@@ -1208,6 +1208,18 @@ void CLevel::ProcessGameEvents()
 #endif
 //-AVO
 			it++; // Move to next event
+			// kt (#884): each event timed for the frame journal, the dearest named - the object it went to taken before
+			// the call (an event may destroy it)
+			const bool kt_time = g_kt_frame.counting() && g_kt_frame.on_main();
+			shared_str kt_sect;
+			CTimer kt_timer;
+			if (kt_time)
+			{
+				if (ID == M_EVENT)
+					if (CObject* O = Objects.net_Find(dest))
+						kt_sect = O->cNameSect();
+				kt_timer.Start();
+			}
 			switch (ID)
 			{
 			case M_SPAWN:
@@ -1279,6 +1291,22 @@ void CLevel::ProcessGameEvents()
 				{
 					VERIFY(0);
 					break;
+				}
+			}
+			if (kt_time)
+			{
+				g_kt_frame.event_n++;
+				const float ms = kt_timer.GetElapsed_sec() * 1000.f;
+				if (ms > g_kt_frame.event_worst_ms)
+				{
+					string128 what;
+					if (ID == M_EVENT)
+						xr_sprintf(what, "ev%u:%s", u32(type), kt_sect.c_str() ? kt_sect.c_str() : "?");
+					else if (ID == M_SPAWN)
+						xr_strcpy(what, "spawn");
+					else
+						xr_sprintf(what, "msg%u", u32(ID));
+					g_kt_frame.worst(ms, g_kt_frame.event_worst_ms, g_kt_frame.event_worst, sizeof(g_kt_frame.event_worst), what);
 				}
 			}
 		}
