@@ -3,6 +3,7 @@
 #include "Physics.h"
 #include "PHElement.h"
 #include "PHShell.h"
+#include "IPhysicsShellHolder.h"
 #include "console_vars.h"
 
 #include "../Include/xrRender/Kinematics.h"
