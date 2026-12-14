@@ -2667,7 +2667,7 @@ void CScriptGameObject::SetBoneVisible(LPCSTR bone_name, bool bVisibility, bool 
 	if (bHud && itm && itm->HudItemData())
 		k = itm->HudItemData()->m_model;
 	else
-		k = object().Visual()->dcast_PKinematics();
+		k = object().Visual() ? object().Visual()->dcast_PKinematics() : nullptr; // kt (#902): an object without a visual
 
 	if (!k)
 		return;
@@ -2690,7 +2690,7 @@ bool CScriptGameObject::IsBoneVisible(LPCSTR bone_name, bool bHud)
 	if (bHud && itm && itm->HudItemData())
 		k = itm->HudItemData()->m_model;
 	else
-		k = object().Visual()->dcast_PKinematics();
+		k = object().Visual() ? object().Visual()->dcast_PKinematics() : nullptr; // kt (#902): an object without a visual
 
 	if (!k)
 		return false;
