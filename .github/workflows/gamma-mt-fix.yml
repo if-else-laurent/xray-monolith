@@ -1,0 +1,78 @@
+# #899: builds pure upstream Monolith MT (all-in-one-vs2022-wpo-mt = dev-mt), DX11 only, to compare with ours.
+# Upstream moved to VS2026 on 2026-11-22 (21bedd3e0): engine-vs2026.sln on windows-2025-vs2026.
+# Based on the build_mt job of msbuild.yml.
+
+name: GAMMA MT fix build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "kt-upstream-899-pure" ]
+
+permissions:
+  contents: read
+
+env:
+  SOLUTION_FILE_PATH: src/engine-vs2026.sln
+
+jobs:
+  build_mt:
+    name: build-mt-job
+    runs-on: windows-2025-vs2026
+
+    strategy:
+      matrix:
+        buildconf: ["DX11"]
+
+    steps:
+    - name: Configure Pagefile
+      uses: al-cheb/configure-pagefile-action@v1.3
+      with:
+        minimum-size: 8GB
+        maximum-size: 8GB
+        disk-root: "C:"
+
+    - name: Checkout repo
+      uses: actions/checkout@v4
+
+    - name: Init submodules
+      uses: snickerbockers/submodules-init@v4
+
+    - name: setup-msbuild
+      uses: microsoft/setup-msbuild@v3
+      with:
+        vs-version: '[18.0, 19.0)'
+        msbuild-architecture: "x64"
+
+    - name: Build ${{matrix.buildconf}}
+      working-directory: ${{env.GITHUB_WORKSPACE}}
+      run: msbuild /m /p:Configuration=${{matrix.buildconf}} ${{env.SOLUTION_FILE_PATH}}
+
+    - name: Upload Exe
+      uses: actions/upload-artifact@v4.6.0
+      with:
+        name: ${{matrix.buildconf}}_mt_exe
+        path: ./_build/_game/bin_dbg/*.exe
+        if-no-files-found: "error"
+        retention-days: 7
+
+    - name: Zip PDB
+      run: |
+        cd ./_build/_game/bin_dbg
+        compress-archive -DestinationPath "STALKER-Anomaly-modded-exes_${{matrix.buildconf}}_mt_pdb.zip" -Path "./*.pdb"
+
+    - name: Upload PDB
+      uses: actions/upload-artifact@v4.6.0
+      with:
+        name: ${{matrix.buildconf}}_mt_pdb
+        path: ./_build/_game/bin_dbg/*.zip
+        if-no-files-found: "error"
+        retention-days: 7
+
+    - name: Upload gamedata
+      uses: actions/upload-artifact@v4.6.0
+      with:
+        name: gamedata
+        path: ./gamedata
+        if-no-files-found: "error"
+        retention-days: 7
