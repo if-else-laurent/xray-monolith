@@ -385,7 +385,7 @@ public:
 	bool script_override_arms;
 	bool script_anim_lead_gun;
 	IKinematicsAnimated* script_anim_item_model;
-	void kt_drop_script_item_model(); // kt (#852)
+	void drop_script_item_model(); // kt (#852)
 	Fvector item_pos[2];
 	Fmatrix m_item_pos;
 	u8 m_attach_idx;

@@ -763,7 +763,7 @@ player_hud::player_hud()
 
 // kt (#852, Monolith): the item model of a script motion (item_visual) was created by every such motion and never
 // deleted - each FDDA eating or healing left one model in the pool. Model_Delete queues it while the frame renders.
-void player_hud::kt_drop_script_item_model()
+void player_hud::drop_script_item_model()
 {
 	if (!script_anim_item_model)
 		return;
@@ -774,7 +774,7 @@ void player_hud::kt_drop_script_item_model()
 
 player_hud::~player_hud()
 {
-	kt_drop_script_item_model();
+	drop_script_item_model();
 	IRenderVisual* v = m_model->dcast_RenderVisual();
 	::Render->model_Delete(v);
 	m_model = nullptr;
@@ -1531,7 +1531,7 @@ void player_hud::StopScriptAnim()
 {
 	u8 part = script_anim_part;
 	script_anim_part = u8(-1);
-	kt_drop_script_item_model(); // kt (#852, Monolith): was = nullptr, the model leaked
+	drop_script_item_model(); // kt (#852, Monolith): was = nullptr, the model leaked
 	script_anim_lead_gun = false;
 
 	updateMovementLayerState();
@@ -1628,7 +1628,7 @@ u32 player_hud::script_anim_play(u8 hand, LPCSTR section, LPCSTR anm_name, bool 
 
 	if (pSettings->line_exist(section, "item_visual"))
 	{
-		kt_drop_script_item_model(); // kt (#852, Monolith): the previous motion's model leaked when replaced
+		drop_script_item_model(); // kt (#852, Monolith): the previous motion's model leaked when replaced
 		::Render->hud_loading = true;
 		script_anim_item_model = ::Render->model_Create(pSettings->r_string(section, "item_visual"))->dcast_PKinematicsAnimated();
 		::Render->hud_loading = false;
@@ -1653,7 +1653,7 @@ u32 player_hud::script_anim_play(u8 hand, LPCSTR section, LPCSTR anm_name, bool 
 		// kt (#787, Monolith): a section without item_visual must not keep the item model of the previous
 		// script motion (FDDA right after eating): its motion is looked up here and the assert read item_visual
 		// of the hands section - CInifile::r_string fatal
-		kt_drop_script_item_model(); // kt (#852, Monolith): deleted, not only forgotten
+		drop_script_item_model(); // kt (#852, Monolith): deleted, not only forgotten
 		script_anim_lead_gun = false;
 	}
 
