@@ -397,7 +397,7 @@ u16 CScriptGameObject::bone_id(LPCSTR bone_name, bool bHud)
 		else if (act)
 			k = g_player_hud->m_model->dcast_PKinematics();
 	} else {
-		k = object().Visual()->dcast_PKinematics();
+		k = object().Visual() ? object().Visual()->dcast_PKinematics() : nullptr; // kt (#902): an object without a visual
 	}
 
 	if (!k) return BI_NONE;
@@ -430,7 +430,7 @@ Fmatrix CScriptGameObject::bone_transform(u16 bone_id, bool bHud)
 			xform = (bone_id > 20) ? &g_player_hud->m_transform : &g_player_hud->m_transform_2;
 		}
 	} else {
-		k = object().Visual()->dcast_PKinematics();
+		k = object().Visual() ? object().Visual()->dcast_PKinematics() : nullptr; // kt (#902): an object without a visual
 		xform = &object().XFORM();
 	}
 
@@ -476,7 +476,7 @@ u16 CScriptGameObject::bone_parent(u16 bone_id, bool bHud)
 		else if (act)
 			k = g_player_hud->m_model->dcast_PKinematics();
 	} else {
-		k = object().Visual()->dcast_PKinematics();
+		k = object().Visual() ? object().Visual()->dcast_PKinematics() : nullptr; // kt (#902): an object without a visual
 	}
 
 	if (!k || bone_id == k->LL_GetBoneRoot() || bone_id >= k->LL_BoneCount()) return BI_NONE;
@@ -501,7 +501,7 @@ LPCSTR CScriptGameObject::bone_name(u16 bone_id, bool bHud)
 		else if (act)
 			k = g_player_hud->m_model->dcast_PKinematics();
 	} else {
-		k = object().Visual()->dcast_PKinematics();
+		k = object().Visual() ? object().Visual()->dcast_PKinematics() : nullptr; // kt (#902): an object without a visual
 	}
 
 	if (!k) return "";
@@ -524,7 +524,7 @@ void CScriptGameObject::set_bone_visible(u16 bone_id, bool bVisibility, bool bRe
 		else if (act)
 			k = (bone_id > 20) ? g_player_hud->m_model->dcast_PKinematics() : g_player_hud->m_model_2->dcast_PKinematics();
 	} else {
-		k = object().Visual()->dcast_PKinematics();
+		k = object().Visual() ? object().Visual()->dcast_PKinematics() : nullptr; // kt (#902): an object without a visual
 	}
 
 	if (!k)
@@ -561,7 +561,7 @@ bool CScriptGameObject::is_bone_visible(u16 bone_id, bool bHud)
 		else if (act)
 			k = (bone_id > 20) ? g_player_hud->m_model->dcast_PKinematics() : g_player_hud->m_model_2->dcast_PKinematics();
 	} else {
-		k = object().Visual()->dcast_PKinematics();
+		k = object().Visual() ? object().Visual()->dcast_PKinematics() : nullptr; // kt (#902): an object without a visual
 	}
 
 	if (!k) return false;
@@ -584,7 +584,7 @@ bool CScriptGameObject::is_bone_visible(u16 bone_id, bool bHud)
 		else if (act)
 			k = g_player_hud->m_model->dcast_PKinematics();
 	} else {
-		k = object().Visual()->dcast_PKinematics();
+		k = object().Visual() ? object().Visual()->dcast_PKinematics() : nullptr; // kt (#902): an object without a visual
 	}
 
 	if (!k) return result;
@@ -1220,7 +1220,7 @@ CGameObject& CScriptGameObject::object() const
 	}
 
 	if (!k)
-		k = object().Visual()->dcast_PKinematics();
+		k = object().Visual() ? object().Visual()->dcast_PKinematics() : nullptr; // kt (#902): an object without a visual
 
 	::luabind::object table = ::luabind::newtable(ai().script_engine().lua());
 
@@ -1277,7 +1277,7 @@ CGameObject& CScriptGameObject::object() const
 	}
 
 	if (!k)
-		k = object().Visual()->dcast_PKinematics();
+		k = object().Visual() ? object().Visual()->dcast_PKinematics() : nullptr; // kt (#902): an object without a visual
 
 	::luabind::object table = ::luabind::newtable(ai().script_engine().lua());
 
@@ -1414,7 +1414,7 @@ void CScriptGameObject::SetShaderTexture(int id, LPCSTR shader, LPCSTR texture, 
 	}
 
 	if (!k && object().Visual())
-		k = object().Visual()->dcast_PKinematics();
+		k = object().Visual() ? object().Visual()->dcast_PKinematics() : nullptr; // kt (#902): an object without a visual
 
 	if (!k) return;
 
@@ -1440,7 +1440,7 @@ void CScriptGameObject::ResetShaderTexture(int id, bool bHud)
 	}
 
 	if (!k)
-		k = object().Visual()->dcast_PKinematics();
+		k = object().Visual() ? object().Visual()->dcast_PKinematics() : nullptr; // kt (#902): an object without a visual
 
 	if (!k) return;
 
