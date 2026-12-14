@@ -692,8 +692,11 @@ void CScriptGameObject::set_visual_name(LPCSTR visual, bool bForce)
 	}
 
 	object().cNameVisual_set(visual);
-	object().Visual()->dcast_PKinematics()->CalculateBones_Invalidate();
-	object().Visual()->dcast_PKinematics()->CalculateBones(TRUE);
+	// kt (#902): a visual name that loads nothing leaves no visual - nothing to recalculate
+	IKinematics* k = object().Visual() ? object().Visual()->dcast_PKinematics() : nullptr;
+	if (!k) return;
+	k->CalculateBones_Invalidate();
+	k->CalculateBones(TRUE);
 }
 
 float CScriptGameObject::get_current_weight()
