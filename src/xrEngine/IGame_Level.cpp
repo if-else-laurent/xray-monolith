@@ -105,9 +105,9 @@ void kt_journal_open()
 		return;
 	}
 	string4096 head;
-	xr_sprintf(head, "# kt frame journal 3 (#685, #744, #745, #747, #762, #771, #791, #770); started %04u-%02u-%02u %02u:%02u:%02u; keys %s\n"
+	xr_sprintf(head, "# kt frame journal 4 (#685, #744, #745, #747, #762, #771, #791, #770, #884); started %04u-%02u-%02u %02u:%02u:%02u; keys %s\n"
 	                 "frame,t,dt,present_dt,logic,render,present,limit,wait,stream,server,spawn,spawn_n,offline_n,destroy_ms,destroy_n,models,textures,lua_gc,"
-	                 "gt_hud,gt_sound,gt_sheduler,gt_parallel,gt_alife,gt_script_gc,gt_mt,gt_gc,gc_steps,lua_mb,objects,lights_s,lights_u,gpu,gpu_lag,shaders,shader_ms,lua_kb,gc_max,x,y,z,state,marks,note,spawn_what,texture_what,model_what,shader_what,frame_what,ui_what,sched_n,sched_ms,sched_lua,sched_reg,sched_what,sched_classes,rt_ms,rt_lua,stalker_parts\n",
+	                 "gt_hud,gt_sound,gt_sheduler,gt_parallel,gt_alife,gt_script_gc,gt_mt,gt_gc,gc_steps,lua_mb,objects,lights_s,lights_u,gpu,gpu_lag,shaders,shader_ms,lua_kb,gc_max,x,y,z,state,marks,note,spawn_what,texture_what,model_what,shader_what,frame_what,ui_what,sched_n,sched_ms,sched_lua,sched_reg,sched_what,sched_classes,rt_ms,rt_lua,stalker_parts,level_parts,obj_what\n",
 	           t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, Core.Params);
 	fwrite(head, 1, xr_strlen(head), kt_journal.file);
 	fflush(kt_journal.file);
@@ -314,6 +314,28 @@ ENGINE_API void kt_journal_frame(float frame_ms, bool paused, bool menu, bool lo
 			line += b;
 			first = false;
 		}
+	}
+	// kt (#884): CLevel::OnFrame by its parts "part ms;..." (those of 0.1 ms and over) and the dearest client object
+	line += ',';
+	{
+		static const char* parts[KtFrameCost::lp_count] = {"wallmarks", "feel", "bullets", "receive", "events", "spawn_events",
+		                                                   "hold", "map_tasks", "objects", "hud", "ambient", "env",
+		                                                   "ph_commander", "watch", "sounds", "script_gc", "attachments"};
+		bool first = true;
+		for (int p = 0; p < KtFrameCost::lp_count; p++)
+		{
+			if (C.level_ms[p] < 0.1f) continue;
+			xr_sprintf(b, "%s%s %.1f", first ? "" : ";", parts[p], C.level_ms[p]);
+			line += b;
+			first = false;
+		}
+	}
+	line += ',';
+	if (C.obj_worst[0])
+	{
+		for (const char* c = C.obj_worst; *c; c++) line += (*c == ',' || *c == '\n' || *c == '\r' || *c == ' ') ? '_' : *c;
+		xr_sprintf(b, " %.1f", C.obj_worst_ms);
+		line += b;
 	}
 	line += '\n';
 	kt_journal.front += line;
@@ -1337,8 +1359,15 @@ void IGame_Level::OnFrame()
 
 	// Update all objects
 	VERIFY(bReady);
-	Objects.Update(false);
-	g_hud->OnFrame();
+	{
+		KtLevelScope kt_part(KtFrameCost::lp_objects); // kt (#884)
+		Objects.Update(false);
+	}
+	{
+		KtLevelScope kt_part(KtFrameCost::lp_hud);
+		g_hud->OnFrame();
+	}
+	KtLevelScope kt_part(KtFrameCost::lp_ambient);
 
 	// Ambience
 	if (Sounds_Random.size() && (Device.dwTimeGlobal > Sounds_Random_dwNextTime))

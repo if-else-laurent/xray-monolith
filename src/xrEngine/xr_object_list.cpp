@@ -278,10 +278,31 @@ void CObjectList::Update(bool bForce)
 
 			{
 				PROF_EVENT("CObjectList::Update/SingleUpdate");
-				for (const auto obj : workload)
+				if (g_kt_frame.counting() && g_kt_frame.on_main())
 				{
-					SingleUpdate(obj);
+					// kt (#884): the dearest object of the update (class:name, named before the call - it may go away)
+					for (const auto obj : workload)
+					{
+						LPCSTR cls = typeid(*obj).name(); // a static string
+						const shared_str name = obj->cName(); // a reference held: formatted only for the dearest
+						CTimer timer;
+						timer.Start();
+						SingleUpdate(obj);
+						const float ms = timer.GetElapsed_sec() * 1000.f;
+						if (ms > g_kt_frame.obj_worst_ms)
+						{
+							if (!strncmp(cls, "class ", 6)) cls += 6;
+							string128 what;
+							xr_sprintf(what, "%s:%s", cls, name.c_str() ? name.c_str() : "?");
+							g_kt_frame.worst(ms, g_kt_frame.obj_worst_ms, g_kt_frame.obj_worst, sizeof(g_kt_frame.obj_worst), what);
+						}
+					}
 				}
+				else
+					for (const auto obj : workload)
+					{
+						SingleUpdate(obj);
+					}
 			}
 
 			Device.Statistic->UpdateClient.End();

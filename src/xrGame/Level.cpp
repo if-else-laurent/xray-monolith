@@ -1429,7 +1429,10 @@ void CLevel::OnFrame()
 	PROF_EVENT("CLevel::OnFrame()");
 
     // demonized: update wallmarks before rendering
-    ::Render->update_Wallmarks();
+    {
+        KtLevelScope kt_part(KtFrameCost::lp_wallmarks); // kt (#884): CLevel::OnFrame by parts for the frame journal
+        ::Render->update_Wallmarks();
+    }
 
 #ifdef DEBUG_MEMORY_MANAGER
     debug_memory_guard __guard__;
@@ -1438,14 +1441,20 @@ void CLevel::OnFrame()
     DBG_RenderUpdate();
 #endif
 	Fvector temp_vector;
-	m_feel_deny.feel_touch_update(temp_vector, 0.f);
+	{
+		KtLevelScope kt_part(KtFrameCost::lp_feel);
+		m_feel_deny.feel_touch_update(temp_vector, 0.f);
+	}
 	if (GameID() != eGameIDSingle)
 		psDeviceFlags.set(rsDisableObjectsAsCrows, true);
 	else
 		psDeviceFlags.set(rsDisableObjectsAsCrows, false);
 	// commit events from bullet manager from prev-frame
 	Device.Statistic->TEST0.Begin();
-	BulletManager().CommitEvents();
+	{
+		KtLevelScope kt_part(KtFrameCost::lp_bullets);
+		BulletManager().CommitEvents();
+	}
 	Device.Statistic->TEST0.End();
 	// Client receive
 	if (net_isDisconnected())
@@ -1463,13 +1472,20 @@ void CLevel::OnFrame()
 	else
 	{
 		Device.Statistic->netClient1.Begin();
-		ClientReceive();
+		{
+			KtLevelScope kt_part(KtFrameCost::lp_receive);
+			ClientReceive();
+		}
 		Device.Statistic->netClient1.End();
 	}
 	
-	ProcessGameEvents();
+	{
+		KtLevelScope kt_part(KtFrameCost::lp_events);
+		ProcessGameEvents();
+	}
 #ifdef SPAWN_ANTIFREEZE
 	{
+		KtLevelScope kt_part(KtFrameCost::lp_spawn_events);
 		bool queueEmpty = false;
 		{
 			xrSRWLockGuard g(prefetch_lock);
@@ -1493,13 +1509,17 @@ void CLevel::OnFrame()
 	}
 #endif
 
-	kt_hold_actor();
-	kt_hold_load_screen();
+	{
+		KtLevelScope kt_part(KtFrameCost::lp_hold);
+		kt_hold_actor();
+		kt_hold_load_screen();
+	}
 
 	if (m_bNeed_CrPr)
 		make_NetCorrectionPrediction();
 	if (!g_dedicated_server)
 	{
+		KtLevelScope kt_part(KtFrameCost::lp_map_tasks);
 		if (g_mt_config.test(mtMap))
 			Device.seqParallel.push_back(xr_make_delegate(m_map_manager, &CMapManager::Update));
 		else
@@ -1596,10 +1616,14 @@ void CLevel::OnFrame()
 #ifdef DEBUG
     g_pGamePersistent->Environment().m_paused = m_bEnvPaused;
 #endif
-	g_pGamePersistent->Environment().SetGameTime(GetEnvironmentGameDayTimeSec(),
-	                                             game->GetEnvironmentGameTimeFactor());
+	{
+		KtLevelScope kt_part(KtFrameCost::lp_env);
+		g_pGamePersistent->Environment().SetGameTime(GetEnvironmentGameDayTimeSec(),
+		                                             game->GetEnvironmentGameTimeFactor());
+	}
 	if (!mt_ph_commander)
 	{
+		KtLevelScope kt_part(KtFrameCost::lp_ph_commander);
 		PROF_EVENT("m_ph_commander");
 		ai().script_engine().script_process(ScriptEngine::eScriptProcessorLevel)->update();
 
@@ -1607,7 +1631,10 @@ void CLevel::OnFrame()
 		m_ph_commander_scripts->update();
 	}
 
-	kt_watch_location(); // seamless world experiment (kt)
+	{
+		KtLevelScope kt_part(KtFrameCost::lp_watch);
+		kt_watch_location(); // seamless world experiment (kt)
+	}
 	// kt (#521, #112): the scripts' heap for the [kt perf] line; here the game thread does not run yet
 	if (g_kt_frame.counting())
 		g_kt_frame.lua_kb = u32(lua_gc(ai().script_engine().lua(), LUA_GCCOUNT, 0));
@@ -1615,6 +1642,7 @@ void CLevel::OnFrame()
 	// update static sounds
 	if (!g_dedicated_server)
 	{
+		KtLevelScope kt_part(KtFrameCost::lp_sounds);
 		if (g_mt_config.test(mtLevelSounds))
 		{
 			Device.seqParallel.push_back(xr_make_delegate(
@@ -1627,6 +1655,7 @@ void CLevel::OnFrame()
 	// defer LUA-GC-STEP
 	if (!g_dedicated_server)
 	{
+		KtLevelScope kt_part(KtFrameCost::lp_script_gc);
 		if (g_mt_config.test(mtLUA_GC))
 			Device.seqParallel.push_back(xr_make_delegate(this, &CLevel::script_gc));
 		else
@@ -1640,6 +1669,7 @@ void CLevel::OnFrame()
 		pStatGraphR->AppendItem(float(m_dwRPS) * fRPS_Mult, 0xff00ff00, 0);
 	}
 
+	KtLevelScope kt_part(KtFrameCost::lp_attachments);
 	for (auto& pair : m_script_attachments)
 		pair.second->Update();
 }
