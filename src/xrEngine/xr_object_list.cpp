@@ -283,8 +283,10 @@ void CObjectList::Update(bool bForce)
 					// kt (#884): the dearest object of the update (class:name, named before the call - it may go away)
 					for (const auto obj : workload)
 					{
-						LPCSTR cls = typeid(*obj).name(); // a static string
-						const shared_str name = obj->cName(); // a reference held: formatted only for the dearest
+						// SingleUpdate updates the parent first (an item before its owner): the frame is named by the root
+						CObject* root = obj->H_Root();
+						LPCSTR cls = typeid(*root).name(); // a static string
+						const shared_str name = root->cName(); // a reference held: formatted only for the dearest
 						CTimer timer;
 						timer.Start();
 						SingleUpdate(obj);
