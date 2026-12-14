@@ -304,29 +304,35 @@ static void kt_bring_members_online(CSE_ALifeOnlineOfflineGroup* squad)
 		CSE_ALifeDynamicObject* member = (*I).second;
 		if (member->m_bOnline)
 		{
+			// kept while online: brought back, it is online at once and its path takes it off the world again in a
+			// fraction of a second - forgotten online, the minute never counted (Mac 1, 14.12: 10 returns a minute)
 			if (!kt_off_world_returns.empty())
-				kt_off_world_returns.erase(member->ID);
+			{
+				xr_map<u16, kt_off_world_return>::iterator kt_r = kt_off_world_returns.find(member->ID);
+				if (kt_r != kt_off_world_returns.end() && Device.dwTimeGlobal - kt_r->second.at >= KT_OFF_WORLD_AGAIN)
+					kt_off_world_returns.erase(kt_r);
+			}
 			continue;
 		}
 		// kt (#866): a member on a vertex of a level off the world whose return came back there within a minute waits
-		if (!kt_land_absent(member) && ai().game_graph().valid_vertex_id(member->m_tGraphID) &&
-			!ai().game_graph().kt_in_world(ai().game_graph().kt_level(member->m_tGraphID)))
+		const bool kt_off_world = !kt_land_absent(member) && ai().game_graph().valid_vertex_id(member->m_tGraphID) &&
+			!ai().game_graph().kt_in_world(ai().game_graph().kt_level(member->m_tGraphID));
+		if (kt_off_world)
 		{
-			kt_off_world_return& kt_last = kt_off_world_returns[member->ID];
-			if (kt_last.at && Device.dwTimeGlobal - kt_last.at < KT_OFF_WORLD_AGAIN)
+			xr_map<u16, kt_off_world_return>::iterator kt_r = kt_off_world_returns.find(member->ID);
+			kt_off_world_return* kt_last = kt_r != kt_off_world_returns.end() ? &kt_r->second : nullptr;
+			if (kt_last && Device.dwTimeGlobal - kt_last->at < KT_OFF_WORLD_AGAIN)
 			{
-				if (!kt_last.told)
+				if (!kt_last->told)
 				{
-					kt_last.told = true;
+					kt_last->told = true;
 					Msg("* [kt alife] %s: member %s of the online squad is off the world again at vertex %u (%s) %u ms after it was brought back: waits there till a minute is out, its own path leads off the world (#866)",
 					    squad->name_replace(), member->name_replace(), u32(member->m_tGraphID),
 					    ai().game_graph().header().level(ai().game_graph().vertex(member->m_tGraphID)->level_id()).name().c_str(),
-					    Device.dwTimeGlobal - kt_last.at);
+					    Device.dwTimeGlobal - kt_last->at);
 				}
 				continue;
 			}
-			kt_last.at = _max(1u, Device.dwTimeGlobal);
-			kt_last.told = false;
 		}
 		// kt (Anomaly, #349, #441): a member offline where the land is not loaded, or on a vertex off the world (its own
 		// game path took it there: GE_TELEPORT_OBJECT puts it on the other level's vertex and that level's node), was left
@@ -346,6 +352,12 @@ static void kt_bring_members_online(CSE_ALifeOnlineOfflineGroup* squad)
 				}
 			if (!kt_with)
 				continue;
+			if (kt_off_world)	// kt (#866): the time of a real return - one with nobody online to bring it to is none
+			{
+				kt_off_world_return& kt_last = kt_off_world_returns[member->ID];
+				kt_last.at = _max(1u, Device.dwTimeGlobal);
+				kt_last.told = false;
+			}
 			Msg("* [kt alife] %s: member %s of the online squad is offline at [%.1f %.1f %.1f] vertex %u, %s: brought to %s at [%.1f %.1f %.1f] (#349)",
 			    squad->name_replace(), member->name_replace(), VPUSH(member->o_Position), u32(member->m_tGraphID),
 			    kt_land_absent(member) ? "its land not loaded" : "off the world", kt_with->name_replace(), VPUSH(kt_with->o_Position));
