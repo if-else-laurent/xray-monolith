@@ -803,12 +803,51 @@ void format_message(LPSTR buffer, const u32& buffer_size)
 #endif //-!_EDITOR
 
 #ifdef NO_BUG_TRAP
+// kt [perf] #925: what failed and where, without dbghelp: the exception code, its address and
+// the module with the offset inside it - enough to find the function in the pdb afterwards even
+// if the stack walk or the minidump never ends (from 373cb44bc of layer A; the watchdog of that
+// commit is module A, kt_wine_crash).
+static void kt_log_exception_record(_EXCEPTION_POINTERS* pExceptionInfo)
+{
+	if (!shared_str_initialized || !pExceptionInfo || !pExceptionInfo->ExceptionRecord)
+		return;
+
+	const EXCEPTION_RECORD* record = pExceptionInfo->ExceptionRecord;
+	void* address = record->ExceptionAddress;
+	Msg("! Unhandled exception 0x%08X at address 0x%p, thread %u", (unsigned int)record->ExceptionCode, address,
+	    (unsigned int)GetCurrentThreadId());
+
+	HMODULE module = NULL;
+	string_path module_name;
+	if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+	                       (LPCSTR)address, &module) && module
+		&& GetModuleFileNameA(module, module_name, sizeof(module_name)))
+	{
+		Msg("! Module %s, base 0x%p, offset 0x%p", module_name, (void*)module,
+		    (void*)((const char*)address - (const char*)module));
+	}
+
+	if ((record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION || record->ExceptionCode == EXCEPTION_IN_PAGE_ERROR)
+		&& record->NumberParameters >= 2)
+	{
+		const ULONG_PTR operation = record->ExceptionInformation[0];
+		Msg("! Access violation %s address 0x%p",
+		    operation == 0 ? "reading" : (operation == 1 ? "writing" : "executing"),
+		    (void*)record->ExceptionInformation[1]);
+	}
+
+	xrLogger::FlushLog();
+}
+
 //AVO: simplify function
 LONG WINAPI UnhandledFilter(_EXCEPTION_POINTERS* pExceptionInfo)
 {
     xrLogger::SetImmediateMode(true);
 	string256 error_message;
 	format_message(error_message, sizeof(error_message));
+
+	// kt [perf] #925: first the part that cannot hang
+	kt_log_exception_record(pExceptionInfo);
 
 	CONTEXT save = *pExceptionInfo->ContextRecord;
 	//    BuildStackTrace(pExceptionInfo);
@@ -822,6 +861,12 @@ LONG WINAPI UnhandledFilter(_EXCEPTION_POINTERS* pExceptionInfo)
 
 	// kt [wine] #925: under Wine a stack walk or minidump that hangs ends the process after 60 s
 	void* watchdog = kt_wine::crash_report_begin();
+
+	// kt [perf] #925: the minidump goes before the stack walk - it is the more useful of the two
+	// and the walk is the one seen to hang
+# ifdef USE_OWN_MINI_DUMP
+	save_mini_dump(pExceptionInfo);
+# endif // USE_OWN_MINI_DUMP
 
     LogStackTrace(nullptr, true);
 
@@ -861,10 +906,6 @@ LONG WINAPI UnhandledFilter(_EXCEPTION_POINTERS* pExceptionInfo)
 	//return EXCEPTION_CONTINUE_EXECUTION;
 
     xrLogger::FlushLog();
-
-# ifdef USE_OWN_MINI_DUMP
-	save_mini_dump(pExceptionInfo);
-# endif // USE_OWN_MINI_DUMP
 
 	kt_wine::crash_report_end(watchdog);
 
