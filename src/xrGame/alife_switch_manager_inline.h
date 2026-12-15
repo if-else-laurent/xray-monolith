@@ -21,18 +21,18 @@ IC CALifeSwitchManager::CALifeSwitchManager(xrServer* server, LPCSTR section) :
 
 // kt (#772 step 3, docs/world-priority.md 2.3): with the priority core the online and offline radii are at least -kt_gap
 // metres apart (50) - of all that goes by them, the living and the things (the plan's 2.3): 10 % of a small radius let a
-// squad at the edge come and go over and over (#771)
+// squad at the edge come and go over and over (#771). The offline radius is widened by the whole gap and the online one
+// is kept: the stand (10.12, 4494024a) found the hostile at the crossroads 12.0 -> 19.8 s late when both moved by half
+// of it - a squad walking in came online 17 m nearer.
 IC float CALifeSwitchManager::online_distance() const
 {
-	if (kt_prio::active() && m_offline_distance - m_online_distance < kt_prio::g_settings.gap_m)
-		return (_max(0.f, m_online_distance - (kt_prio::g_settings.gap_m - (m_offline_distance - m_online_distance)) * .5f));
 	return (m_online_distance);
 }
 
 IC float CALifeSwitchManager::offline_distance() const
 {
 	if (kt_prio::active() && m_offline_distance - m_online_distance < kt_prio::g_settings.gap_m)
-		return (m_offline_distance + (kt_prio::g_settings.gap_m - (m_offline_distance - m_online_distance)) * .5f);
+		return (m_online_distance + kt_prio::g_settings.gap_m);
 	return (m_offline_distance);
 }
 
