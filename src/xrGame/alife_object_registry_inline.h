@@ -8,7 +8,7 @@
 
 #pragma once
 
-// kt (Anomaly/Monolith, #543), alife_simulator_base.cpp
+// kt (#543), alife_simulator_base.cpp
 extern void kt_alife_double_id(LPCSTR registry, CSE_ALifeDynamicObject* coming, CSE_ALifeDynamicObject* held);
 
 IC void CALifeObjectRegistry::add(CSE_ALifeDynamicObject* object)
@@ -19,7 +19,7 @@ IC void CALifeObjectRegistry::add(CSE_ALifeDynamicObject* object)
 		       "The specified object is already presented in the Object Registry!");
 		THROW2((*(objects().find(object->ID))).second != object,
 		       "Object with the specified ID is already presented in the Object Registry!");
-		// kt (Anomaly/Monolith, #543): the release build has no THROW2, and insert() below leaves the one that
+		// kt (#543): the release build has no THROW2, and insert() below leaves the one that
 		// holds the id: the object coming is then in no registry while it thinks it is. Told to the log.
 		if ((*(objects().find(object->ID))).second != object)
 			kt_alife_double_id("the registry of objects", object, (*(objects().find(object->ID))).second);
@@ -29,7 +29,7 @@ IC void CALifeObjectRegistry::add(CSE_ALifeDynamicObject* object)
 		object->kt_held = u8(object->kt_held | CSE_ALifeDynamicObject::kt_held_objects);
 }
 
-// kt (Anomaly/Monolith, #543): the object is being deleted - its record, if it is still here, goes
+// kt (#543): the object is being deleted - its record, if it is still here, goes
 IC bool CALifeObjectRegistry::kt_forget(CSE_ALifeDynamicObject* object)
 {
 	OBJECT_REGISTRY::iterator I = m_objects.find(object->ID);
