@@ -43,6 +43,7 @@ CLevelGraph::CLevelGraph()
 #ifndef AI_COMPILER
 	m_kt_storage = 0;
 	m_kt_own_count = 0;
+	kt_chunk_setup();
 #endif
 	const u64 node_bytes = u64(header().vertex_count()) *
 		(header().version() == XRAI_LARGE_VERSION ? sizeof(CVertex) : sizeof(NodeCompressed));
