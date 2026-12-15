@@ -849,6 +849,15 @@ LONG WINAPI UnhandledFilter(_EXCEPTION_POINTERS* pExceptionInfo)
 	// kt [perf] #925: first the part that cannot hang
 	kt_log_exception_record(pExceptionInfo);
 
+	// kt [wine] #925: under Wine a stack walk or minidump that hangs ends the process after 60 s
+	void* watchdog = kt_wine::crash_report_begin();
+
+	// kt [perf] #925: the minidump goes before the crash handler (it prints the Lua stack, which may
+	// hang or crash again) and before the stack walk (the one seen to hang): it is the most useful part
+# ifdef USE_OWN_MINI_DUMP
+	save_mini_dump(pExceptionInfo);
+# endif // USE_OWN_MINI_DUMP
+
 	CONTEXT save = *pExceptionInfo->ContextRecord;
 	//    BuildStackTrace(pExceptionInfo);
 	*pExceptionInfo->ContextRecord = save;
@@ -858,15 +867,6 @@ LONG WINAPI UnhandledFilter(_EXCEPTION_POINTERS* pExceptionInfo)
 
 	if (shared_str_initialized)
 		Msg("stack trace:\n");
-
-	// kt [wine] #925: under Wine a stack walk or minidump that hangs ends the process after 60 s
-	void* watchdog = kt_wine::crash_report_begin();
-
-	// kt [perf] #925: the minidump goes before the stack walk - it is the more useful of the two
-	// and the walk is the one seen to hang
-# ifdef USE_OWN_MINI_DUMP
-	save_mini_dump(pExceptionInfo);
-# endif // USE_OWN_MINI_DUMP
 
     LogStackTrace(nullptr, true);
 

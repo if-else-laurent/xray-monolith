@@ -658,7 +658,8 @@ void CRenderDevice::on_idle()
 	Statistic->RenderTOTAL_Real.FrameStart();
 	Statistic->RenderTOTAL_Real.Begin();
 
-	KtFrameScope* kt_render_cost = xr_new<KtFrameScope>(KtFrameCost::render);
+	{ // kt [perf] #925: the render stage of the frame cost, a scope on the stack (no allocation a frame)
+	KtFrameScope kt_render_cost(KtFrameCost::render);
 	if (b_is_Active && Begin())
 	{
 		START_PROFILE("Process seqRender", PROF_CAT(Rendering));
@@ -674,7 +675,7 @@ void CRenderDevice::on_idle()
 
 		End();
 	}
-	xr_delete(kt_render_cost);
+	}
 	Statistic->RenderTOTAL_Real.End();
 	Statistic->RenderTOTAL_Real.FrameEnd();
 	Statistic->RenderTOTAL.accum = Statistic->RenderTOTAL_Real.accum;

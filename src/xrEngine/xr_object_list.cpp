@@ -4,6 +4,7 @@
 
 #include "xrSheduler.h"
 #include "xr_object_list.h"
+#include "../xrCore/kt_env.h" // kt [perf] #925: -kt_debug
 #include "std_classes.h"
 
 #include "xr_object.h"
@@ -23,8 +24,10 @@ static void kt_destroy_keys()
 	if (LPCSTR k = strstr(Core.Params, "-kt_relcase_batch ")) sscanf(k + 18, "%u", &g_kt_relcase_batch);
 	if (LPCSTR k = strstr(Core.Params, "-kt_destroy_per_frame ")) sscanf(k + 22, "%u", &g_kt_destroy_per_frame);
 	if (!g_kt_relcase_batch) g_kt_relcase_batch = 1;
-	Msg("* [kt destroy] live objects are told of departing ones %u at a time; %s", g_kt_relcase_batch,
-	    g_kt_destroy_per_frame ? "the destroy queue is capped a frame (-kt_destroy_per_frame)" : "the destroy queue goes whole each frame");
+	// kt [perf] #925: the lines are our debug - only with -kt_debug or when a key changed the default
+	if (kt::param("-kt_debug") || g_kt_relcase_batch != 64 || g_kt_destroy_per_frame)
+		Msg("* [kt destroy] live objects are told of departing ones %u at a time; %s", g_kt_relcase_batch,
+		    g_kt_destroy_per_frame ? "the destroy queue is capped a frame (-kt_destroy_per_frame)" : "the destroy queue goes whole each frame");
 	if (g_kt_destroy_per_frame) Msg("* [kt destroy] at most %u objects of the destroy queue go in a frame", g_kt_destroy_per_frame);
 }
 
