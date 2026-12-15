@@ -79,7 +79,7 @@ private:
 	} //disable copy ctor
 
 protected :
-	void UpdateSpot(CUICustomMap* map, CMapSpot* sp, CMapSpotPointer* pt);
+	void UpdateSpot(CUICustomMap* map, CMapSpot* sp, CMapSpotPointer* pt, bool minimap = false);
 	void UpdateSpotPointer(CUICustomMap* map, CMapSpotPointer* sp);
 	void CalcLevelName();
 	CMapSpotPointer* GetSpotPointer(CMapSpot* sp);
