@@ -355,6 +355,8 @@ CSE_Abstract* CALifeSimulator__spawn_on_level2(CALifeSimulator* self, LPCSTR sec
 CSE_Abstract* CALifeSimulator__spawn_on_level(CALifeSimulator* self, LPCSTR section, LPCSTR level_name, const Fvector& position)
 {
 	return (CALifeSimulator__spawn_on_level2(self, section, level_name, position, u32(-1)));
+}
+
 // Seamless world experiment (kt): a thing made and not yet registered, for a script that gives it a
 // name (cse_abstract:set_name), its custom data and the like before alife():register (reprocess_spawn)
 // puts it into the simulation. create(..., 65535, false) registers a thing with no parent all the

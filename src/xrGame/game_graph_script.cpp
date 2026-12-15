@@ -89,6 +89,8 @@ GameGraph::LEVEL_MAP const& get_levels(CGameGraph const* graph)
 	lua_pushnil(L);
 	none.set();
 	return none;
+}
+
 // Seamless world experiment (kt): scripts are told the level the vertex is on by the file. For the
 // simulation the levels put together are one level, but scripts ask this mostly for a name.
 u32 CVertex__level_id(const CGameGraph::CVertex* vertex)
