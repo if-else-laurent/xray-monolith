@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <set>
 #include <luabind/class_info.hpp>
+#include <luabind/detail/pcall.hpp> // kt (#942)
 
 #ifdef USE_DEBUGGER
 #	ifndef USE_LUA_STUDIO
@@ -334,6 +335,9 @@ void CScriptEngine::setup_callbacks()
 
 		::luabind::set_pcall_callback(CScriptEngine::lua_pcall_failed);
 	}
+	// kt (#942): the main thread's calls into Lua by function, for the [kt logic] lines
+	::luabind::detail::kt_pcall_enter = kt_lua_enter;
+	::luabind::detail::kt_pcall_leave = kt_lua_leave;
 
 #if !XRAY_EXCEPTIONS
 	::luabind::set_cast_failed_callback(lua_cast_failed);
@@ -382,6 +386,35 @@ void CScriptEngine::setup_auto_load()
 extern void export_classes(lua_State* L);
 extern xr_unordered_map<xr_string, xr_set<xr_string>> unlocalizers;
 extern bool unlocalizerPassed;
+
+
+// kt (#942): the time of the main thread's outermost calls into Lua, by the function called (file:line it is defined
+// at); nested calls (Lua -> engine -> Lua) are inside their caller. Only while the [kt logic] count is on.
+static u32 kt_lua_depth = 0;
+static void kt_lua_enter(lua_State* L, int nargs, ::luabind::detail::kt_pcall_probe& p)
+{
+	if (!g_kt_frame.zones_on()) return;
+	p.entered = true;
+	if (kt_lua_depth++) return;
+	lua_Debug ar;
+	lua_pushvalue(L, -(nargs + 1));
+	if (!lua_getinfo(L, ">S", &ar)) return; // '>' takes the function off the stack
+	p.key = ar.source;
+	p.line = ar.linedefined;
+	if (KtTally::Slot* x = g_kt_tally_lua.find(p.key, p.line))
+		if (!x->name[0]) xr_sprintf(x->name, "%s:%d", ar.short_src, ar.linedefined);
+	p.start = CPU::QPC();
+}
+static void kt_lua_leave(lua_State* L, ::luabind::detail::kt_pcall_probe& p)
+{
+	kt_lua_depth--;
+	if (!p.start) return;
+	const u64 t = CPU::QPC() - p.start;
+	g_kt_frame.lua_t += t;
+	g_kt_frame.lua_calls++;
+	g_kt_frame.probes++;
+	g_kt_tally_lua.add(p.key, p.line, nullptr, t);
+}
 
 void CScriptEngine::init()
 {

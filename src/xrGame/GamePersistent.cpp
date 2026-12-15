@@ -730,23 +730,29 @@ void CGamePersistent::OnFrame()
 		}
 #endif // MASTER_GOLD
 	}
-	inherited::OnFrame();
+	{
+		KtZoneScope kt_zone(KtFrameCost::z_p_env); // kt (#942): the parts of logic
+		inherited::OnFrame();
+	}
 
 	if (!Device.Paused())
 	{
 		if (!mt_Scheduler)
 		{
 			PROF_EVENT("Sheduler");
+			KtZoneScope kt_zone(KtFrameCost::z_p_sched);
 			::Engine.Sheduler.Update();
 		}
 		else
 		{
 			PROF_EVENT("Sheduler RT");
+			KtZoneScope kt_zone(KtFrameCost::z_p_sched);
 			::Engine.Sheduler.UpdateInit();
 			::Engine.Sheduler.UpdateRT();
 		}
 
 		// update weathers ambient
+		KtZoneScope kt_zone_weather(KtFrameCost::z_p_weather);
 		WeathersUpdate();
 	}
 
@@ -776,6 +782,7 @@ void CGamePersistent::OnFrame()
     if ((m_last_stats_frame + 1) < m_frame_counter)
         profiler().clear();
 #endif
+	KtZoneScope kt_zone(KtFrameCost::z_p_dof);
 	UpdateDof();
 }
 

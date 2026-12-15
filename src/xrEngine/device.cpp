@@ -344,6 +344,53 @@ void mt_FreezeThread(void *ptr) {
 	}
 }
 
+// kt (#942): all of `logic` by its parts - one frame's or the minute's sum. Filled from g_kt_frame (main thread, before
+// its reset). `other` = logic - the leaves: the seqFrame groups, CLevel's parts and CGamePersistent's parts.
+struct KtLogicSum
+{
+	double z[KtFrameCost::z_count];
+	double logic, seq, lua, stream, objects, lua_calls, probes;
+	void clear() { ZeroMemory(this, sizeof(*this)); }
+	void add(const KtFrameCost& C)
+	{
+		const double ms = 1000.0 / double(CPU::qpc_freq);
+		for (int i = 0; i < KtFrameCost::z_count; i++) z[i] += double(C.zone_t[i]) * ms;
+		logic += C.ms[KtFrameCost::logic];
+		seq += double(C.seq_t) * ms;
+		lua += double(C.lua_t) * ms;
+		stream += C.ms[KtFrameCost::stream];
+		objects += C.objects_updated;
+		lua_calls += C.lua_calls;
+		probes += C.probes;
+	}
+	// "logic 17.2 = physics ..., other 0.4 (...)" scaled by f (1 for a frame, 1/frames for the minute)
+	void print(char* out, size_t size, double f) const
+	{
+		typedef KtFrameCost K;
+		double level_parts = stream;
+		for (int i = K::z_l_wallmarks; i <= K::z_l_lua_gc; i++) level_parts += z[i];
+		double pers_parts = 0;
+		for (int i = K::z_p_env; i <= K::z_p_dof; i++) pers_parts += z[i];
+		double groups = 0;
+		for (int i = K::z_physics; i <= K::z_seq_misc; i++) groups += z[i];
+		const double leaves = groups + level_parts + pers_parts;
+		const double level_rest = z[K::z_level] - level_parts, pers_rest = z[K::z_persistent] - pers_parts;
+		_snprintf_s(out, size, _TRUNCATE,
+		    "logic %.2f = physics %.2f, particles %.2f, sound %.2f, ui %.2f, render %.2f, input %.2f, app %.2f, misc %.2f; "
+		    "level %.2f (objects %.2f x%.0f, hud %.2f, events %.2f, spawn %.2f, stream %.2f, net %.2f, scripts %.2f, sounds %.2f, "
+		    "map %.2f, bullets %.2f, wallmarks %.2f, lua gc %.2f, attach %.2f, world %.2f); persistent %.2f (sheduler rt %.2f, "
+		    "env %.2f, weather %.2f, dof %.2f); other %.2f (level rest %.2f, persistent rest %.2f, outside seqFrame %.2f); "
+		    "lua %.2f x%.0f inside; probes %.0f",
+		    logic * f, z[K::z_physics] * f, z[K::z_particles] * f, z[K::z_sound] * f, z[K::z_ui] * f, z[K::z_render] * f,
+		    z[K::z_input] * f, z[K::z_app] * f, z[K::z_seq_misc] * f,
+		    z[K::z_level] * f, z[K::z_l_objects] * f, objects * f, z[K::z_l_hud] * f, z[K::z_l_events] * f, z[K::z_l_spawn] * f,
+		    stream * f, z[K::z_l_net] * f, z[K::z_l_scripts] * f, z[K::z_l_sounds] * f, z[K::z_l_map] * f, z[K::z_l_bullets] * f,
+		    z[K::z_l_wallmarks] * f, z[K::z_l_lua_gc] * f, z[K::z_l_attach] * f, z[K::z_l_world] * f,
+		    z[K::z_persistent] * f, z[K::z_p_sched] * f, z[K::z_p_env] * f, z[K::z_p_weather] * f, z[K::z_p_dof] * f,
+		    (logic - leaves) * f, level_rest * f, pers_rest * f, (logic - seq) * f, lua * f, lua_calls * f, probes * f);
+	}
+};
+
 void CRenderDevice::on_idle()
 {
 
@@ -391,6 +438,15 @@ void CRenderDevice::on_idle()
 			    C.ms[KtFrameCost::lua_gc], C.ms[KtFrameCost::render], C.ms[KtFrameCost::wait],
 			    C.gt_ms[KtFrameCost::gt_sheduler], C.gt_ms[KtFrameCost::gt_parallel], C.gt_ms[KtFrameCost::gt_alife],
 			    C.gt_ms[KtFrameCost::gt_script_gc], C.gt_ms[KtFrameCost::gt_mt], C.gt_ms[KtFrameCost::gt_gc], C.gt_gc_steps);
+			if (C.zones)
+			{
+				KtLogicSum one;
+				one.clear();
+				one.add(C);
+				string2048 text;
+				one.print(text, sizeof(text), 1.0);
+				Msg("* [kt logic] %u: %s", dwFrame, text);
+			}
 		}
 		// what came online and went offline in the ten seconds after a change of neighbours, however short its frames
 		{
@@ -433,10 +489,15 @@ void CRenderDevice::on_idle()
 			static bool started = false;
 			static u32 frames, over33, over50, gc_steps;
 			static float sum, worst, logic, render, wait, gt[KtFrameCost::gt_count];
+			static KtLogicSum zones; // kt (#942)
 			const KtFrameCost& C = g_kt_frame;
 			if (!started)
 			{
 				started = true;
+				zones.clear();
+				g_kt_tally_frame.clear();
+				g_kt_tally_objects.clear();
+				g_kt_tally_lua.clear();
 				frames = over33 = over50 = gc_steps = 0;
 				sum = worst = logic = render = wait = 0.f;
 				ZeroMemory(gt, sizeof(gt));
@@ -452,6 +513,7 @@ void CRenderDevice::on_idle()
 			wait += C.ms[KtFrameCost::wait];
 			for (int i = 0; i < KtFrameCost::gt_count; i++) gt[i] += C.gt_ms[i];
 			gc_steps += C.gt_gc_steps;
+			if (C.zones) zones.add(C);
 			const float secs = window.GetElapsed_sec();
 			if (secs >= C.perf_s)
 			{
@@ -466,6 +528,19 @@ void CRenderDevice::on_idle()
 				    gt[KtFrameCost::gt_sheduler] * f, gt[KtFrameCost::gt_parallel] * f, gt[KtFrameCost::gt_alife] * f,
 				    gt[KtFrameCost::gt_script_gc] * f, gt[KtFrameCost::gt_mt] * f, gt[KtFrameCost::gt_gc] * f, float(gc_steps) * f,
 				    C.lua_kb / 1024, u32(vm_committed >> 20), g_pGameLevel->Objects.o_count());
+				if (C.zones)
+				{
+					// kt (#942): the minute's logic by parts, then the top 10 of each tally (ms a frame, calls a frame)
+					string2048 text;
+					zones.print(text, sizeof(text), f);
+					Msg("* [kt logic] per frame %s", text);
+					g_kt_tally_frame.top(text, sizeof(text), 10, frames);
+					Msg("* [kt logic] top frame: %s", text);
+					g_kt_tally_objects.top(text, sizeof(text), 10, frames);
+					Msg("* [kt logic] top objects: %s", text);
+					g_kt_tally_lua.top(text, sizeof(text), 10, frames);
+					Msg("* [kt logic] top lua: %s", text);
+				}
 				started = false;
 			}
 		}
@@ -790,6 +865,32 @@ void CRenderDevice::Run()
 u32 app_inactive_time = 0;
 u32 app_inactive_time_start = 0;
 
+// kt (#942): the group of a seqFrame consumer by its class name, looked up once per class
+static KtFrameCost::Zone kt_frame_group(LPCSTR name)
+{
+	static const char* known[32];
+	static KtFrameCost::Zone group[32];
+	static u32 n = 0;
+	for (u32 i = 0; i < n; i++)
+		if (known[i] == name) return group[i];
+	KtFrameCost::Zone z = KtFrameCost::z_seq_misc;
+	if (strstr(name, "CPHWorld")) z = KtFrameCost::z_physics;
+	else if (strstr(name, "Particle")) z = KtFrameCost::z_particles;
+	else if (strstr(name, "Sound")) z = KtFrameCost::z_sound;
+	else if (strstr(name, "CUI") || strstr(name, "UIGame") || strstr(name, "MainMenu")) z = KtFrameCost::z_ui;
+	else if (strstr(name, "CRender")) z = KtFrameCost::z_render;
+	else if (strstr(name, "CInput") || strstr(name, "Console")) z = KtFrameCost::z_input;
+	else if (strstr(name, "CApplication") || strstr(name, "imgui") || strstr(name, "ImGui")) z = KtFrameCost::z_app;
+	else if (strstr(name, "CGamePersistent")) z = KtFrameCost::z_persistent;
+	else if (strstr(name, "CLevel")) z = KtFrameCost::z_level;
+	if (n < 32)
+	{
+		known[n] = name;
+		group[n++] = z;
+	}
+	return z;
+}
+
 void CRenderDevice::FrameMove()
 {
 	PROF_EVENT("Render: Frame Move");
@@ -842,7 +943,25 @@ void CRenderDevice::FrameMove()
 	Statistic->EngineTOTAL.Begin();
 
 	START_PROFILE("Process seqFrame");
-	if (g_kt_frame.counting())
+	if (g_kt_frame.zones_on())
+	{
+		// kt (#942): every pureFrame timed, put to its group (KtFrameCost::Zone) and summed by class for the minute
+		Device.seqFrame.ProcessEach(rp_Frame, [](RP_FUNC* f, void* o)
+		{
+			LPCSTR name = typeid(*static_cast<pureFrame*>(o)).name(); // before the call (engine-contract 13.12)
+			const u64 start = CPU::QPC();
+			f(o);
+			const u64 t = CPU::QPC() - start;
+			g_kt_frame.probes++;
+			g_kt_frame.seq_t += t;
+			g_kt_frame.zone_t[kt_frame_group(name)] += t;
+			g_kt_tally_frame.add(name, 0, name, t);
+			const float ms = float(double(t) * 1000.0 / double(CPU::qpc_freq));
+			if (ms > g_kt_frame.frame_worst_ms)
+				g_kt_frame.worst(ms, g_kt_frame.frame_worst_ms, g_kt_frame.frame_worst, sizeof(g_kt_frame.frame_worst), strncmp(name, "class ", 6) ? name : name + 6);
+		});
+	}
+	else if (g_kt_frame.counting())
 	{
 		// kt (#770): which pureFrame took `logic` - the dearest one's class goes to the frame journal (frame_what)
 		Device.seqFrame.ProcessEach(rp_Frame, [](RP_FUNC* f, void* o)

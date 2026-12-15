@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include <typeinfo> // kt (#942): UpdateCL by class
 #include "igame_level.h"
 #include "igame_persistent.h"
 
@@ -155,7 +156,19 @@ void CObjectList::SingleUpdate(CObject* O)
 
 	// Msg ("[%d][0x%08x]IAmNotACrowAnyMore (CObjectList::SingleUpdate)", Device.dwFrame, fast_dynamic_cast<void*>(O));
 
-	O->UpdateCL();
+	if (g_kt_frame.zones_on())
+	{
+		// kt (#942): UpdateCL by class for the minute's top (the parent's own update above is counted on its own)
+		LPCSTR name = typeid(*O).name(); // before the call: an object may go away in it
+		const u64 start = CPU::QPC();
+		O->UpdateCL();
+		const u64 t = CPU::QPC() - start;
+		g_kt_frame.probes++;
+		g_kt_frame.objects_updated++;
+		g_kt_tally_objects.add(name, 0, name, t);
+	}
+	else
+		O->UpdateCL();
 #ifdef DEBUG
 	VERIFY3(O->dbg_update_cl == Device.dwFrame, "Broken sequence of calls to 'UpdateCL'", *O->cName());
 #endif
