@@ -3,6 +3,7 @@
 
 #include "xrdebug.h"
 #include "os_clipboard.h"
+#include "kt_wine_crash.h" // kt [wine] #925
 
 #include <sal.h>
 #include <dxerr.h>
@@ -211,7 +212,9 @@ void xrDebug::gather_info(const char* expression, const char* description, const
 		if (shared_str_initialized)
 			Msg("stack trace:\n");
 
+		void* watchdog = kt_wine::crash_report_begin(); // kt [wine] #925: under Wine a hung walk ends the process
         LogStackTrace(nullptr, true);
+		kt_wine::crash_report_end(watchdog);
 
 #ifdef USE_OWN_ERROR_MESSAGE_WINDOW
 		buffer += xr_sprintf(buffer, assertion_size - u32(buffer - buffer_base), "stack trace:%s%s", endline, endline);
@@ -817,6 +820,9 @@ LONG WINAPI UnhandledFilter(_EXCEPTION_POINTERS* pExceptionInfo)
 	if (shared_str_initialized)
 		Msg("stack trace:\n");
 
+	// kt [wine] #925: under Wine a stack walk or minidump that hangs ends the process after 60 s
+	void* watchdog = kt_wine::crash_report_begin();
+
     LogStackTrace(nullptr, true);
 
 	if (!IsDebuggerPresent())
@@ -859,6 +865,8 @@ LONG WINAPI UnhandledFilter(_EXCEPTION_POINTERS* pExceptionInfo)
 # ifdef USE_OWN_MINI_DUMP
 	save_mini_dump(pExceptionInfo);
 # endif // USE_OWN_MINI_DUMP
+
+	kt_wine::crash_report_end(watchdog);
 
     if (IsDebuggerPresent())
         DebugBreak();

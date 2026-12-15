@@ -96,6 +96,9 @@
     <ClCompile Include="kt_env.cpp">
       <Filter>Kernel</Filter>
     </ClCompile>
+    <ClCompile Include="kt_wine_crash.cpp">
+      <Filter>Kernel</Filter>
+    </ClCompile>
     <ClCompile Include="_compressed_normal.cpp">
       <Filter>Math</Filter>
     </ClCompile>
@@ -313,6 +316,9 @@
       <Filter>Kernel</Filter>
     </ClInclude>
     <ClInclude Include="kt_env.h">
+      <Filter>Kernel</Filter>
+    </ClInclude>
+    <ClInclude Include="kt_wine_crash.h">
       <Filter>Kernel</Filter>
     </ClInclude>
     <ClInclude Include="xrCore_platform.h">
