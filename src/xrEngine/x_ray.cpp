@@ -34,6 +34,7 @@
 #include "MonitorList.h"
 #include "renderdoc_integration.h"
 #include "../xrCore/kt_env.h" // kt [kt] #925
+#include "kt_wine_win32.h" // kt [wine] #925
 
 extern "C" void XR_EARLY_INIT();
 
@@ -1108,6 +1109,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	Core._initialize("xray", NULL, TRUE, fsgame[0] ? fsgame : NULL);
 	renderdoc_initialize();
 	kt::log_env(); // kt [kt] #925: wine or not, and which fixes of module wine are on
+	kt_wine::log_win32(); // kt [wine] #925
 
 	InitSettings();
 	Msg(XRAY_MONOLITH_VERSION);
@@ -1308,6 +1310,9 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 		}
 	}
   
+	// kt [wine] #925: imports of Wine patched and libraries loaded before anything starts a worker thread
+	kt_wine::before_threads();
+
 	//DllMainOpenAL32(NULL, DLL_PROCESS_ATTACH, NULL);
 	DllMainXrCore(NULL, DLL_PROCESS_ATTACH, NULL);
 	DllMainXrPhysics(NULL, DLL_PROCESS_ATTACH, NULL);
