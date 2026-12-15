@@ -206,7 +206,10 @@ void CGameGraph::kt_claim()
 	}
 	const u32 count = file_count + added;
 	const u32 shift = added * sizeof(CVertex);
-	const u32 size = u32((u8*)m_cross_tables - (u8*)m_nodes) + shift;
+	// [world] by the header, not up to m_cross_tables: the overlays' graph (game_graph_builder, nothing appended)
+	// has its vertices, edges and points in a buffer of its own and the spawn file's tables elsewhere
+	const u32 size = header().vertex_count() * sizeof(CVertex) + header().edge_count() * sizeof(CEdge) +
+		header().death_point_count() * sizeof(CLevelPoint) + shift;
 	const u32 points_at = size;
 	u32 extra = added * sizeof(CLevelPoint);
 	{

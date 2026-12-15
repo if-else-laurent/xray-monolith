@@ -15,6 +15,7 @@
 #include "level_graph.h"
 #include "spawn_overlays.h"
 #include "patrol_path_storage.h"
+#include "graph_engine.h" // [world] the engine of a graph the claim grew
 
 #pragma warning(push)
 #pragma warning(disable:4995)
@@ -194,7 +195,6 @@ void CALifeSpawnRegistry::load(IReader& file_stream, xrGUID* save_guid)
 		xr_delete(m_game_graph);
 		m_game_graph = overlaid;
 	}
-	m_game_graph->kt_claim(); // [world] after the overlays: the graph A-Life keeps is the one claimed
 	ai().game_graph(m_game_graph);
 
 	R_ASSERT2((header().graph_guid() == ai().game_graph().header().guid()) || ignore_save_incompatibility(),
@@ -209,6 +209,18 @@ void CALifeSpawnRegistry::load(IReader& file_stream, xrGUID* save_guid)
 	if (ai().m_patrol_path_storage)
 		overlays.add_paths(*ai().m_patrol_path_storage, *m_game_graph);
 	chunk->close();
+	// [world] claimed after the overlays' graph, objects and paths: they resolve their 'level =' on the levels of
+	// the file, before the world's pieces are given the base level's number. The vertices it adds
+	// (-kt_graph_vertex) need a graph engine of the new size: the one ai().game_graph made counted the file's
+	{
+		const u32 kt_before = m_game_graph->header().vertex_count();
+		m_game_graph->kt_claim();
+		if (m_game_graph->header().vertex_count() != kt_before)
+		{
+			xr_delete(ai().m_graph_engine);
+			ai().m_graph_engine = xr_new<CGraphEngine>(m_game_graph->header().vertex_count());
+		}
+	}
 
 	xrGUID guid{};
 	overlays.spawn_guid(header().guid(), guid);

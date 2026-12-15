@@ -58,6 +58,7 @@ IC CGameGraph::CGameGraph(const CHeader& header, CVertex* nodes, u32* cross_tabl
 	m_kt_nodes = 0; // [world] the overlays' graph is claimed like the file's one
 #ifdef XRGAME_EXPORTS
 	m_kt_placed = false;
+	m_kt_file_count = this->header().vertex_count();
 #endif
 }
 
