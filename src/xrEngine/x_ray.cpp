@@ -33,6 +33,7 @@
 #include "xrSash.h"
 #include "MonitorList.h"
 #include "renderdoc_integration.h"
+#include "../xrCore/kt_env.h" // kt [kt] #925
 
 extern "C" void XR_EARLY_INIT();
 
@@ -1106,6 +1107,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	compute_build_id();
 	Core._initialize("xray", NULL, TRUE, fsgame[0] ? fsgame : NULL);
 	renderdoc_initialize();
+	kt::log_env(); // kt [kt] #925: wine or not, and which fixes of module wine are on
 
 	InitSettings();
 	Msg(XRAY_MONOLITH_VERSION);
