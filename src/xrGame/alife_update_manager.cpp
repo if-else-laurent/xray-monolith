@@ -56,6 +56,8 @@ public:
 	}
 };
 
+void kt_online_forget(); // kt (#772), alife_dynamic_object.cpp
+
 CALifeUpdateManager::CALifeUpdateManager(xrServer* server, LPCSTR section) :
 	CALifeSwitchManager(server, section),
 	CALifeSurgeManager(server, section),
@@ -94,7 +96,6 @@ float CALifeUpdateManager::shedule_Scale()
 
 void kt_load_updated(); // kt (#314), alife_dynamic_object.cpp
 void kt_online_first(CALifeSwitchManager& manager); // kt (#772), alife_dynamic_object.cpp
-void kt_online_forget(); // kt (#772), alife_dynamic_object.cpp
 
 void CALifeUpdateManager::update_switch()
 {
