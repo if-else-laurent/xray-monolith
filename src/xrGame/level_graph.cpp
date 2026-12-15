@@ -43,7 +43,6 @@ CLevelGraph::CLevelGraph()
 #ifndef AI_COMPILER
 	m_kt_storage = 0;
 	m_kt_own_count = 0;
-	kt_chunk_setup();
 #endif
 	const u64 node_bytes = u64(header().vertex_count()) *
 		(header().version() == XRAI_LARGE_VERSION ? sizeof(CVertex) : sizeof(NodeCompressed));
@@ -59,7 +58,7 @@ CLevelGraph::CLevelGraph()
 #ifndef AI_COMPILER
 		// kt [world]: the chunk's map is merged in the files' own layout (version 10 nodes), before
 		// the nodes are expanded to the version 13 layout below; the merge replaces m_header too.
-		if (g_kt_chunk.active)
+		if (kt_chunk_wanted())
 		{
 			m_nodes = (CVertex*)(void*)old_nodes;
 			kt_merge_chunk();
