@@ -470,7 +470,12 @@ void CALifeUpdateManager::teleport_object(ALife::_OBJECT_ID id, GameGraph::_GRAP
 	if (object->m_bOnline)
 		switch_offline(object);
 	// a squad member is registered via its group's graph point, not individually
-	if (monster_abstract && monster_abstract->m_group_id != 0xffff)
+	// kt (Anomaly, #206): one found on its vertex all the same is moved by the graph, not left in the vertex's
+	// list under another vertex (v0.0.5's soak: "was on the schedule of A-Life while offline", then
+	// "pure virtual function call")
+	if (monster_abstract && monster_abstract->m_group_id != 0xffff &&
+		(!ai().game_graph().valid_vertex_id(object->m_tGraphID) ||
+			!graph().objects()[object->m_tGraphID].objects().objects().count(object->ID)))
 		object->m_tGraphID = game_vertex_id;
 	else
 		graph().change(object, object->m_tGraphID, game_vertex_id);
