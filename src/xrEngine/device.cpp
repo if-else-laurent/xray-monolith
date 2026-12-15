@@ -473,8 +473,6 @@ void CRenderDevice::on_idle()
 				}
 			}
 		}
-		g_kt_frame.reset();
-	}
 		kt_journal_frame(frame_ms, Device.Paused() != FALSE, IsMainMenuActive(), !g_loading_events.empty());
 		g_kt_frame.reset();
 	}
