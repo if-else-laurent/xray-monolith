@@ -234,6 +234,30 @@ void CDetailManager::cache_Update(int v_x, int v_z, Fvector& view, int limit)
 	}
 }
 
+// kt: the attached level whose grass the slot QueryDB gave last on this thread is (-1: the level's own)
+static thread_local int kt_query_piece = -1;
+
+int CDetailManager::kt_slot_piece()
+{
+	return kt_query_piece;
+}
+
+bool CDetailManager::kt_other_level(int piece, u32 tri) const
+{
+	if (piece < 0) return false;
+	for (u32 p = 0; p < g_kt_chunk.pieces.size(); p++)
+	{
+		const KtPiece& P = g_kt_chunk.pieces[p];
+		if (tri < P.tri_base || tri >= P.tri_base + P.tri_count) continue;
+		if (int(p) == piece) return false;
+		// a level has grass of its own; a piece of ours has none, and the grass grows on it
+		for (const KtGrass& G : kt_grass)
+			if (G.piece == p) return true;
+		return false;
+	}
+	return true; // the level's own ground
+}
+
 // kt: the slot of an extra level's grass that covers the world point; false when it has none there
 bool CDetailManager::kt_slot(const KtGrass& G, float wx, float wz, DetailSlot& DS)
 {
@@ -242,14 +266,17 @@ bool CDetailManager::kt_slot(const KtGrass& G, float wx, float wz, DetailSlot& D
 	if (!((db_x >= 0) && (db_x < int(G.H.size_x)) && (db_z >= 0) && (db_z < int(G.H.size_z)))) return false;
 	DS = G.slots[db_z * G.H.size_x + db_x];
 	if ((DS.id0 == DetailSlot::ID_Empty) && (DS.id1 == DetailSlot::ID_Empty) && (DS.id2 == DetailSlot::ID_Empty) && (DS.id3 == DetailSlot::ID_Empty)) return false;
+	// [world] version 4 slots hold 14-bit model numbers: the attached level's are moved up right here
 	for (u32 i = 0; i < 4; i++)
 		if (DS.r_id(i) != DetailSlot::ID_Empty) DS.w_id(i, u16(DS.r_id(i) + G.id_base));
+	kt_query_piece = int(G.piece);
 	DS.w_y(DS.r_ybase() + G.offset.y, DS.r_yheight() + .3f);
 	return true;
 }
 
 DetailSlot& CDetailManager::QueryDB(int sx, int sz)
 {
+	kt_query_piece = -1;
 	// Seamless world experiment (kt): on an extra level's land its own grass is shown. The slot is
 	// taken from its file at the place this world slot covers there, its models renumbered and its
 	// height moved with the level. The grids of slots do not coincide, so the grass lies up to a
