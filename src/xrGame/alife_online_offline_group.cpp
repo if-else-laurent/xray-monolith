@@ -320,6 +320,8 @@ static void kt_bring_members_online(CSE_ALifeOnlineOfflineGroup* squad)
 	}
 }
 
+bool kt_offline_request(CSE_ALifeDynamicObject* object, float distance, float out_radius); // kt (#771), alife_dynamic_object.cpp
+
 void CSE_ALifeOnlineOfflineGroup::try_switch_offline()
 {
 	if (m_members.empty())
@@ -345,6 +347,7 @@ void CSE_ALifeOnlineOfflineGroup::try_switch_offline()
 
 	MEMBERS::iterator I = m_members.begin();
 	MEMBERS::iterator E = m_members.end();
+	float kt_nearest = flt_max;
 	for (; I != E; ++I)
 	{
 		VERIFY3((*I).second->g_Alive(), "Incorrect situation : some of the OnlineOffline group members is dead",
@@ -356,13 +359,18 @@ void CSE_ALifeOnlineOfflineGroup::try_switch_offline()
 		        "Incorrect situation : some of the OnlineOffline group members cannot be switched online due to their personal properties",
 		        (*I).second->name_replace());
 
-		if (alife().graph().actor()->o_Position.distance_to((*I).second->o_Position) <= alife().offline_distance())
+		const float kt_distance = alife().graph().actor()->o_Position.distance_to((*I).second->o_Position);
+		if (kt_distance <= alife().offline_distance())
 		{
 			kt_bring_members_online(this);
 			return;
 		}
+		kt_nearest = _min(kt_nearest, kt_distance);
 	}
 
+	// kt (#771, #772 step 2): by the request, as one object, its nearest member's distance
+	if (!kt_offline_request(this, kt_nearest, alife().offline_distance()))
+		return;
 	alife().switch_offline(this);
 }
 

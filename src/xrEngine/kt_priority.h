@@ -52,6 +52,11 @@ struct ENGINE_API Settings
 	float mandatory_m; // -kt_mandatory <m> (30): an enemy closer comes past the budget
 	float ahead_m; // -kt_ahead_ring <m> (100): the living this far past the online radius have their models read ahead
 	float gap_m; // -kt_gap <m> (50): the online and offline radii of the living are at least so far apart
+	// #771 (step 2): going offline is a request too - the least important leave first, so many an A-Life update at most
+	// (-kt_offline_per_frame, 64; 0 - all at once); one that came online stays at least -kt_online_hold s (10) unless
+	// the player went past the offline radius and the gap
+	float offline_per_frame;
+	float hold_s;
 };
 extern ENGINE_API Settings g_settings;
 extern ENGINE_API const char* names[count];
