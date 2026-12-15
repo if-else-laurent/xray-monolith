@@ -74,6 +74,10 @@ public:
 	               GameGraph::_GRAPH_ID next_game_vertex_id);
 	IC CALifeLevelRegistry& level() const;
 	IC bool level_exists() const;
+	// kt (Anomaly/Monolith, #543): the level's list or nothing (level() asks no questions), and the record of an
+	// object being deleted taken off its vertex and off the list of those waiting for the level
+	IC CALifeLevelRegistry* kt_level() const { return (m_level); }
+	bool kt_forget(CSE_ALifeDynamicObject* object);
 	IC void set_process_time(const float& process_time);
 	IC CSE_ALifeCreatureActor* actor() const;
 	IC const GRAPH_REGISTRY& objects() const;
