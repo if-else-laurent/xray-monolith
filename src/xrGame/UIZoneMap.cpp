@@ -194,6 +194,8 @@ void CUIZoneMap::UpdateRadar(Fvector pos)
 	// seamless world (kt): the actor walked onto another level of the world - its map, its coordinates
 	if (Level().kt_location_name() != m_kt_location) SetupCurrentMap();
 	kt_under(pos);
+	// #583: the world's pictures round the actor, not under the ground (the location's underground picture alone)
+	if (g_kt_chunk.active) m_activeMap->kt_world(pos, !m_kt_under);
 	pos.sub(Level().kt_level_offset(*m_kt_location));
 	m_activeMap->SetActivePoint(pos);
 }
@@ -246,6 +248,11 @@ void CUIZoneMap::kt_under(const Fvector& world)
 // him; then pixels from the map's heading pivot (spots and the task pointer stand around it) to that
 // same place; 1 when the actor is within the map's bound rect, and the map's level. A map left where it
 // was gives the first, a pivot of another map the second.
+shared_str CUIZoneMap::kt_pictures_probe()
+{
+	return m_activeMap->kt_pictures_probe();
+}
+
 shared_str CUIZoneMap::kt_probe()
 {
 	Frect map_abs;
