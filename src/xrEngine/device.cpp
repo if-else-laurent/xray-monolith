@@ -164,7 +164,14 @@ void CRenderDevice::End(void)
 	// Present goes here, so call OA Frame end.
 	if (g_SASH.IsBenchmarkRunning())
 		g_SASH.DisplayFrame(Device.fTimeGlobal);
-	m_pRender->End();
+	{
+		// kt (#685): Present is inside; under DXMT it may wait for a drawable, and the time between two of them is
+		// closer to what the screen shows than the frame's start-to-start time
+		const double at = kt_journal_now();
+		m_pRender->End();
+		g_kt_frame.present_at_ms = kt_journal_now();
+		g_kt_frame.present_ms += float(g_kt_frame.present_at_ms - at);
+	}
 
 # ifdef INGAME_EDITOR
     if (load_finished && m_editor)
@@ -363,6 +370,80 @@ void CRenderDevice::on_idle()
 
 	PROF_FRAME("Main Thread");
 
+	// kt: a long frame told by its stages (KtFrameCost, -kt_frame_log), all frames summed (-kt_perf_log) and the frame
+	// journal (#685); moved with the journal into kt_frame_cost.h (#905) - here without the world's "[kt online]" window
+	{
+		static CTimer kt_frame_timer;
+		static bool kt_frame_started = false;
+		if (!g_kt_frame.main_thread)
+		{
+			g_kt_frame.main_thread = GetCurrentThreadId();
+			kt_frame_keys();
+		}
+		const float frame_ms = kt_frame_started ? kt_frame_timer.GetElapsed_sec() * 1000.f : 0.f;
+		kt_frame_timer.Start();
+		kt_frame_started = true;
+		if (g_kt_frame.log_ms > 0.f && frame_ms > g_kt_frame.log_ms && g_pGameLevel && g_loading_events.empty())
+		{
+			const KtFrameCost& C = g_kt_frame;
+			string256 worst = ""; // worst_spawn is up to 127 chars (#747): Debug's vsprintf_s would fail on 128
+			if (C.worst_spawn[0]) xr_sprintf(worst, ", dearest %s %.0f", C.worst_spawn, C.worst_spawn_ms);
+			Msg("* [kt frame] %u: %.0f ms - logic %.0f (stream %.0f, server %.0f, online %.0f x%u%s, offline %.0f x%u, models %.0f x%u, textures %.0f x%u, lua gc %.0f), render %.0f, wait %.0f (game thread: sheduler %.0f, parallel %.0f, alife %.0f, script gc %.0f, mt %.0f, gc %.0f x%u)",
+			    dwFrame, frame_ms, C.ms[KtFrameCost::logic], C.ms[KtFrameCost::stream], C.ms[KtFrameCost::server],
+			    C.ms[KtFrameCost::spawn], C.n[KtFrameCost::spawn], worst, C.ms[KtFrameCost::destroy], C.destroy_objects,
+			    C.ms[KtFrameCost::models], C.n[KtFrameCost::models], C.ms[KtFrameCost::textures], C.n[KtFrameCost::textures],
+			    C.ms[KtFrameCost::lua_gc], C.ms[KtFrameCost::render], C.ms[KtFrameCost::wait],
+			    C.gt_ms[KtFrameCost::gt_sheduler], C.gt_ms[KtFrameCost::gt_parallel], C.gt_ms[KtFrameCost::gt_alife],
+			    C.gt_ms[KtFrameCost::gt_script_gc], C.gt_ms[KtFrameCost::gt_mt], C.gt_ms[KtFrameCost::gt_gc], C.gt_gc_steps);
+		}
+		// kt (#521, #328, #112, #292): all frames, not only the long ones, summed and told every perf_s seconds -
+		// how a long play slows down, and what the main thread waits for in `wait` (the game thread by its parts)
+		if (g_kt_frame.perf_s > 0.f && g_kt_frame.log_ms > 0.f && frame_ms > 0.f && g_pGameLevel && g_loading_events.empty())
+		{
+			static CTimer window;
+			static bool started = false;
+			static u32 frames, over33, over50, gc_steps;
+			static float sum, worst, logic, render, wait, gt[KtFrameCost::gt_count];
+			const KtFrameCost& C = g_kt_frame;
+			if (!started)
+			{
+				started = true;
+				frames = over33 = over50 = gc_steps = 0;
+				sum = worst = logic = render = wait = 0.f;
+				ZeroMemory(gt, sizeof(gt));
+				window.Start();
+			}
+			frames++;
+			sum += frame_ms;
+			if (frame_ms > worst) worst = frame_ms;
+			if (frame_ms > 33.f) over33++;
+			if (frame_ms > 50.f) over50++;
+			logic += C.ms[KtFrameCost::logic];
+			render += C.ms[KtFrameCost::render];
+			wait += C.ms[KtFrameCost::wait];
+			for (int i = 0; i < KtFrameCost::gt_count; i++) gt[i] += C.gt_ms[i];
+			gc_steps += C.gt_gc_steps;
+			const float secs = window.GetElapsed_sec();
+			if (secs >= C.perf_s)
+			{
+				size_t vm_free = 0, vm_reserved = 0, vm_committed = 0;
+				vminfo(&vm_free, &vm_reserved, &vm_committed);
+				const float f = 1.f / float(frames);
+				Msg("* [kt perf] %u min of the game: %u frames in %.0f s, %.1f fps, frame %.1f ms (longest %.0f, over 33 ms %u, over 50 ms %u); "
+				    "per frame logic %.1f, render %.1f, wait %.1f; game thread hud %.1f, sound %.1f, sheduler %.1f, parallel %.1f "
+				    "(alife %.1f, script gc %.1f), mt %.1f, gc %.1f x%.1f; lua %u MB, committed %u MB, objects %u",
+				    dwTimeContinual / 60000, frames, secs, float(frames) / secs, sum * f, worst, over33, over50,
+				    logic * f, render * f, wait * f, gt[KtFrameCost::gt_hud] * f, gt[KtFrameCost::gt_sound] * f,
+				    gt[KtFrameCost::gt_sheduler] * f, gt[KtFrameCost::gt_parallel] * f, gt[KtFrameCost::gt_alife] * f,
+				    gt[KtFrameCost::gt_script_gc] * f, gt[KtFrameCost::gt_mt] * f, gt[KtFrameCost::gt_gc] * f, float(gc_steps) * f,
+				    C.lua_kb / 1024, u32(vm_committed >> 20), g_pGameLevel->Objects.o_count());
+				started = false;
+			}
+		}
+		kt_journal_frame(frame_ms, Device.Paused() != FALSE, IsMainMenuActive(), !g_loading_events.empty());
+		g_kt_frame.reset();
+	}
+
 #if XRCORE_PROFILER == PROFILER_OPTICK
 	if (g_prof_capture_frames > 0 && --g_prof_capture_frames == 0)
 	{
@@ -440,7 +521,10 @@ void CRenderDevice::on_idle()
 	// The perf hub raises the gate in seqFrame, so it holds from FrameMove to the next
 	if (frame_record_on)
 		frame_record.start = CPU::QPC();
-	FrameMove();
+	{
+		KtFrameScope kt_cost(KtFrameCost::logic);
+		FrameMove();
+	}
 	const bool record = frame_record_on;
 
     if (g_pGamePersistent != nullptr)
@@ -557,12 +641,14 @@ void CRenderDevice::on_idle()
 			rr = refresh_rate;
 
 		time_span = std::chrono::duration_cast<std::chrono::duration<float>>(tcurrentf - tlastf);
+		const double kt_limit_from = kt_journal_now(); // kt (#685): the limiter's spin, part of no stage
 		while (time_span.count() < rr)
 		{
 			tcurrentf = std::chrono::high_resolution_clock::now();
 			time_span = std::chrono::duration_cast<std::chrono::duration<float>>(tcurrentf - tlastf);
 		}
 		tlastf = std::chrono::high_resolution_clock::now();
+		g_kt_frame.limit_ms += float(kt_journal_now() - kt_limit_from);
 	}
 #endif // ECO_RENDER END
 	if (record)
@@ -572,6 +658,7 @@ void CRenderDevice::on_idle()
 	Statistic->RenderTOTAL_Real.FrameStart();
 	Statistic->RenderTOTAL_Real.Begin();
 
+	KtFrameScope* kt_render_cost = xr_new<KtFrameScope>(KtFrameCost::render);
 	if (b_is_Active && Begin())
 	{
 		START_PROFILE("Process seqRender", PROF_CAT(Rendering));
@@ -587,6 +674,7 @@ void CRenderDevice::on_idle()
 
 		End();
 	}
+	xr_delete(kt_render_cost);
 	Statistic->RenderTOTAL_Real.End();
 	Statistic->RenderTOTAL_Real.FrameEnd();
 	Statistic->RenderTOTAL.accum = Statistic->RenderTOTAL_Real.accum;
@@ -597,6 +685,7 @@ void CRenderDevice::on_idle()
 		frame_record.join[0] = CPU::QPC();
 	{
 		PROF_EVENT("secondary_tasks.wait", PROF_CAT(Wait));
+		KtFrameScope kt_cost(KtFrameCost::wait);
 		secondary_tasks.wait();
 	}
 	if (record)

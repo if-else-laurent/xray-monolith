@@ -154,12 +154,14 @@ void XRay::Engine::GameThread()
 	if (g_hud)
 	{
 		PROF_EVENT("g_hud OnFrameMT", PROF_CAT(UI));
+		KtGameScope kt_cost(KtFrameCost::gt_hud);
 		g_hud->OnFrameMT();
 	}
 
 	if (g_pGameLevel && g_pGameLevel->bReady)
 	{
 		PROF_EVENT("SoundEvent_Dispatch", PROF_CAT(Audio));
+		KtGameScope kt_cost(KtFrameCost::gt_sound);
 		g_pGameLevel->SoundEvent_Dispatch();
 	}
 
@@ -168,6 +170,7 @@ void XRay::Engine::GameThread()
 		if (mt_Scheduler)
 		{
 			PROF_EVENT("Sheduler Deferred", PROF_CAT(GameLogic));
+			KtGameScope kt_cost(KtFrameCost::gt_sheduler);
             if (mt_SchedulerRT)
             {
                 ::Engine.Sheduler.Update();
@@ -182,6 +185,7 @@ void XRay::Engine::GameThread()
 
 	{
 		PROF_EVENT("seqParallel", PROF_CAT(GameLogic));
+		KtGameScope kt_cost(KtFrameCost::gt_parallel);
 		for (u32 pit = 0; pit < Device.seqParallel.size(); pit++)
 			Device.seqParallel[pit]();
 		Device.seqParallel.clear();
@@ -190,6 +194,7 @@ void XRay::Engine::GameThread()
 	// Physics contact callbacks in seqFrameMT can enter Lua. Do before GC
 	{
 		PROF_EVENT("seqFrameMT", PROF_CAT(GameLogic));
+		KtGameScope kt_cost(KtFrameCost::gt_mt);
 		Device.seqFrameMT.Process(rp_Frame);
 	}
 
@@ -205,13 +210,16 @@ void XRay::Engine::GameThread()
     if (psLua_ParallelGC && Device.LuaGC)
     {
         PROF_EVENT("seqLuaGC", PROF_CAT(Script));
+        KtGameScope kt_cost(KtFrameCost::gt_gc);
         // Do at least once
         do
         {
             PROF_EVENT("LuaGC step", PROF_CAT(Script));
             Device.LuaGCCount++;
+            g_kt_frame.gt_gc_steps++;
             if (Device.LuaGC() == 1) // 1 informs that GC cycle is complete
             {
+                g_kt_frame.mark(KtFrameCost::m_gc_cycle); // kt (#685): the frame journal
                 Device.LuaGCDone = true;
                 break;
             }

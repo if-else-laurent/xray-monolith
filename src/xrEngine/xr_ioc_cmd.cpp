@@ -1071,6 +1071,19 @@ public:
 	}
 };
 
+// kt (#685): kt_mark <text> - a mark in the frame journal at this frame: the player binds it to a key
+// (bind_console kt_mark user kF6) and presses it when the game stutters; scripts call it for their events
+class CCC_KtMark : public IConsole_Command
+{
+public:
+	CCC_KtMark(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; };
+	virtual void Execute(LPCSTR args)
+	{
+		// cut to the note's size, never asserted: two marks in one frame are joined
+		kt_journal_note(args && args[0] ? args : "mark");
+	}
+};
+
 // Re-read env modifiers for the current level
 class CCC_EnvModsReload : public IConsole_Command
 {
@@ -1388,6 +1401,7 @@ void CCC_Register()
 	CMD2(CCC_Integer, "scope_2dtexactive", &scope_2dtexactive);
 	CMD1(CCC_Editor, "rs_editor");
 	CMD1(CCC_EnvModsReload, "env_mods_reload");
+	CMD1(CCC_KtMark, "kt_mark"); // kt (#685, #905)
 #ifdef DEBUG
     extern BOOL debug_destroy;
     CMD4(CCC_Integer, "debug_destroy", &debug_destroy, FALSE, TRUE);

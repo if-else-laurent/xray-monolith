@@ -231,6 +231,9 @@
     <ClInclude Include="IGame_Level.h">
       <Filter>Game API</Filter>
     </ClInclude>
+    <ClInclude Include="kt_frame_cost.h">
+      <Filter>Game API</Filter>
+    </ClInclude>
     <ClInclude Include="xrLevel.h">
       <Filter>Game API</Filter>
     </ClInclude>
@@ -550,6 +553,9 @@
       <Filter>Interfaces\Physics</Filter>
     </ClCompile>
     <ClCompile Include="IGame_Level.cpp">
+      <Filter>Game API</Filter>
+    </ClCompile>
+    <ClCompile Include="kt_frame_cost.cpp">
       <Filter>Game API</Filter>
     </ClCompile>
     <ClCompile Include="IGame_Level_check_textures.cpp">
