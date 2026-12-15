@@ -26,15 +26,67 @@ static void roll()
 	s_now.frame = Device.dwFrame;
 }
 
+// kt (#772 step 6): the sets - sections of gamedata\configs\kt_priority.ltx (default, weak_cpu, weak_gpu, strong,
+// measure; a section may take another as its parent, [strong]:default). A line missing keeps what was. Without the file
+// the built-in numbers are the set "default".
+ENGINE_API string64 g_preset = "default";
+bool apply_preset(LPCSTR name)
+{
+	string_path path;
+	FS.update_path(path, "$game_config$", "kt_priority.ltx");
+	if (!name || !name[0] || !FS.exist(path))
+	{
+		Msg("! [kt priority] no set %s: %s", name ? name : "", FS.exist(path) ? "an empty name" : "no configs\\kt_priority.ltx");
+		return false;
+	}
+	CInifile ini(path, TRUE, TRUE, FALSE);
+	if (!ini.section_exist(name))
+	{
+		Msg("! [kt priority] no set [%s] in kt_priority.ltx", name);
+		return false;
+	}
+	auto take = [&](LPCSTR line, float& to) {
+		if (ini.line_exist(name, line)) to = ini.r_float(name, line);
+	};
+	take("frame_ms", g_settings.frame_ms);
+	take("unload_min_ms", g_settings.unload_min_ms);
+	take("mandatory_m", g_settings.mandatory_m);
+	take("ahead_m", g_settings.ahead_m);
+	take("gap_m", g_settings.gap_m);
+	take("offline_per_frame", g_settings.offline_per_frame);
+	take("hold_s", g_settings.hold_s);
+	for (int c = 0; c < count; ++c)
+	{
+		string64 line;
+		xr_sprintf(line, "share_%s", names[c]);
+		take(line, g_settings.share[c]);
+	}
+	if (ini.line_exist(name, "online_per_frame")) g_kt_chunk.online_per_frame = ini.r_u32(name, "online_per_frame");
+	take("ahead_budget", g_kt_chunk.ahead_budget); // the world's ceiling (step 5)
+	xr_strcpy(g_preset, name);
+	Msg("* [kt priority] set [%s]: frame %.1f ms, shares %.0f/%.0f/%.0f/%.0f/%.0f/%.0f/%.0f, %u online and %.0f offline a frame, "
+	    "the world %.1f ms at most",
+	    name, g_settings.frame_ms, g_settings.share[0], g_settings.share[1], g_settings.share[2], g_settings.share[3],
+	    g_settings.share[4], g_settings.share[5], g_settings.share[6], g_kt_chunk.online_per_frame,
+	    g_settings.offline_per_frame, g_kt_chunk.ahead_budget);
+	return true;
+}
+
 void read_keys(LPCSTR params)
 {
 	int on = 1;
 	if (LPCSTR k = strstr(params, "-kt_priority ")) sscanf(k + 13, "%d", &on);
 	g_settings.on = on != 0;
-	// the old key is an override of the frame budget, the new one wins over it
+	// the built-in numbers, then the set (-kt_preset <name>, default "default"), then the keys over it
 	g_settings.frame_ms = g_kt_chunk.spawn_budget;
+	string64 preset = "default";
+	if (LPCSTR k = strstr(params, "-kt_preset ")) sscanf(k + 11, "%63s", preset);
+	apply_preset(preset);
+	if (strstr(params, "-kt_spawn_budget ")) g_settings.frame_ms = g_kt_chunk.spawn_budget; // the old key, then the new
 	if (LPCSTR k = strstr(params, "-kt_frame_budget "))
 		sscanf(k + 17, "%f", &g_settings.frame_ms);
+	if (LPCSTR k = strstr(params, "-kt_ahead_budget ")) sscanf(k + 17, "%f", &g_kt_chunk.ahead_budget);
+	if (LPCSTR k = strstr(params, "-kt_online_per_frame ")) sscanf(k + 21, "%u", &g_kt_chunk.online_per_frame);
 	if (LPCSTR k = strstr(params, "-kt_unload_min ")) sscanf(k + 15, "%f", &g_settings.unload_min_ms);
 	if (LPCSTR k = strstr(params, "-kt_mandatory ")) sscanf(k + 14, "%f", &g_settings.mandatory_m);
 	if (LPCSTR k = strstr(params, "-kt_ahead_ring ")) sscanf(k + 15, "%f", &g_settings.ahead_m);
@@ -173,9 +225,21 @@ void cost_seen(const shared_str& section, float ms)
 }
 }
 
+// kt_budget_preset <name>: a set of kt_priority.ltx at once, on the way; the player's own commands may follow it
+class CCC_KtPreset : public IConsole_Command
+{
+public:
+	CCC_KtPreset(LPCSTR N) : IConsole_Command(N) {}
+	virtual void Execute(LPCSTR args) { kt_prio::apply_preset(args); }
+	virtual void Status(TStatus& S) { xr_strcpy(S, kt_prio::g_preset); }
+	virtual void Info(TInfo& I) { xr_strcpy(I, "a set of configs\\kt_priority.ltx: default, weak_cpu, weak_gpu, strong, measure"); }
+	virtual void Save(IWriter*) {} // a set is chosen by the key or by hand, not kept in user.ltx
+};
+
 // console: the frame budget and the shares change on the way (docs/world-priority.md 3.1)
 void kt_priority_commands()
 {
+	CMD1(CCC_KtPreset, "kt_budget_preset");
 	CMD4(CCC_Integer, "kt_priority", &kt_prio::g_settings.on, 0, 1);
 	CMD4(CCC_Float, "kt_frame_budget", &kt_prio::g_settings.frame_ms, 0.f, 1000.f);
 	CMD4(CCC_Float, "kt_unload_min", &kt_prio::g_settings.unload_min_ms, 0.f, 100.f);
