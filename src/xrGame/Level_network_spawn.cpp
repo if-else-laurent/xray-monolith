@@ -8,6 +8,7 @@
 #include "level_graph.h"
 #include "client_spawn_manager.h"
 #include "../xrEngine/xr_object.h"
+#include "../xrEngine/kt_priority.h" // kt (#772): the core holds the destroy queue too
 #include "../xrEngine/IGame_Persistent.h"
 
 void CLevel::cl_Process_Spawn(NET_Packet& P)
@@ -113,8 +114,8 @@ void CLevel::g_sv_Spawn(CSE_Abstract* E)
 		if (CObject* kt_here = Objects.net_Find(E->ID))
 			// kt (#771): the old object only waits in the destroy queue (-kt_destroy_per_frame) - it goes now;
 			// kt [perf] #925: only under the cap or the budget (#772) - without them (0, the default) the queue goes whole
-			// each frame as in Monolith
-			if (!((g_kt_destroy_per_frame || g_kt_destroy_budget_ms > 0.f) && kt_here->getDestroy() &&
+			// each frame as in Monolith; with the world the priority core lets the queue go by its allowance too
+			if (!((g_kt_destroy_per_frame || g_kt_destroy_budget_ms > 0.f || kt_prio::active()) && kt_here->getDestroy() &&
 			      Objects.kt_destroy_now(kt_here)))
 		{
 			static u32 kt_seconds = 0;
