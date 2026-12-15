@@ -3,6 +3,7 @@
 #include "xr_ioconsole.h"
 #include "xr_input.h"
 #include "../xrCore/profiler.h"
+#include "../xrCore/kt_env.h" // kt [perf] #925: -kt_debug
 
 #pragma warning(disable:4995)
 // mmsystem.h
@@ -341,6 +342,23 @@ void CRenderDevice::on_idle()
 	{
 		Sleep(100);
 		return;
+	}
+
+	// kt [perf] #925: the log is written by its own thread into a buffered file and reaches the disk
+	// when the buffer is full or a flush is asked for. When the game draws but its scripts are silent
+	// (no actor_on_update, a loading that does not end) the last lines stood in the buffer and
+	// whoever read the log from outside saw nothing of why. With -kt_debug the buffer is handed to the
+	// disk once a second; without it the log is Monolith's.
+	static const bool kt_debug = kt::param("-kt_debug");
+	if (kt_debug)
+	{
+		static DWORD kt_log_flushed = 0;
+		const DWORD now = GetTickCount();
+		if (now - kt_log_flushed >= 1000)
+		{
+			kt_log_flushed = now;
+			xrLogger::FlushLog();
+		}
 	}
 
 	PROF_FRAME("Main Thread");

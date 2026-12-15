@@ -1,6 +1,7 @@
 #include "pch_script.h"
 #include "../xrEngine/xr_ioconsole.h"
 #include "../xrEngine/xr_ioc_cmd.h"
+#include "../xrCore/kt_env.h" // kt [perf] #925: -kt_debug
 #include "../xrEngine/customhud.h"
 #include "../xrEngine/fdemorecord.h"
 #include "../xrEngine/fdemoplay.h"
@@ -1969,7 +1970,15 @@ public:
 class CCC_ScriptCommand : public IConsole_Command
 {
 public:
-	CCC_ScriptCommand(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = false; };
+	// kt [perf] #925: Lua is case sensitive, but the console lowercases what it is given to run.
+	// With -kt_debug (our check tools' Lua from the console) the string keeps its case; without
+	// it run_string is Monolith's.
+	CCC_ScriptCommand(LPCSTR N) : IConsole_Command(N)
+	{
+		bEmptyArgsHandled = false;
+		if (kt::param("-kt_debug"))
+			bLowerCaseArgs = false;
+	};
 
 	virtual void Execute(LPCSTR args)
 	{
