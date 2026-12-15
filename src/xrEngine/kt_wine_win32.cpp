@@ -102,12 +102,79 @@ static void serialize_flush_process_write_buffers()
 }
 
 // ---------------------------------------------------------------------------------------------
+// dinput: the notice of Wine's DirectInput to its worker is waited for 100 ms at most
+// (was f38cd0f46, 7418ef196, e9d0f62ae).
+//
+// DirectInput of Wine keeps a worker thread with a hidden window. Whenever a window of the
+// primary thread is activated or deactivated (its WH_CBT hook), and on every Acquire and
+// Unacquire, dinput8.dll does SendMessageW(worker window, WM_USER + 0x10, 1, 0) - "look at the
+// list of devices again" - and waits for the answer. With ReShade loaded the wait can last for
+// ever: ReShade asks GetAsyncKeyState once a frame while holding the lock of its input state,
+// Wine delivers a pending activation inside that call, the hook sends the notice, and the
+// worker is at that moment waiting for the same lock of ReShade inside its hooked message
+// functions (raw input arrives at the worker window). Seen as a game that stands still at zero
+// CPU after being minimized and restored. The notice carries no data and needs no answer, so
+// the import of dinput8.dll is pointed at a wrapper that waits for this one notice only a short
+// time. Not waiting at all is wrong: at exit Unacquire is followed at once by Release, which
+// holds the lock of dinput8 while it tells the worker to stop, and a worker that has only then
+// got to the queued notice waits for that lock - the game hung at exit that way.
+// For the case when a wait did time out and the notice is still queued, the engine lets the
+// worker empty its queue before it releases a device (kt_wine::wait_for_dinput_worker, from
+// ~CInput). The message number and its meaning are those of Wine: never on Windows.
+typedef LRESULT(WINAPI* send_message_type)(HWND, UINT, WPARAM, LPARAM);
+static send_message_type s_dinput_send_message = nullptr;
+// How many imports were replaced, for the log; -1: the fix is off.
+static int s_dinput_imports_replaced = -1;
+// The window of the worker thread, known from the first notice.
+static HWND s_dinput_worker_window = nullptr;
+
+static LRESULT WINAPI dinput_send_message(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
+{
+	if (message == WM_USER + 0x10 && wparam == 1 && lparam == 0 &&
+	    GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId())
+	{
+		s_dinput_worker_window = window;
+		DWORD_PTR result = 0;
+		SendMessageTimeoutW(window, message, wparam, lparam, SMTO_NORMAL, 100, &result);
+		return (LRESULT)result;
+	}
+
+	return s_dinput_send_message(window, message, wparam, lparam);
+}
+
+static void dinput_notify_without_waiting()
+{
+	if (!kt::wine("dinput"))
+		return;
+
+	HMODULE const user32 = GetModuleHandleA("user32.dll");
+	s_dinput_send_message = user32 ? (send_message_type)GetProcAddress(user32, "SendMessageW") : nullptr;
+	if (!s_dinput_send_message)
+		return;
+
+	s_dinput_imports_replaced = replace_import(GetModuleHandleA("dinput8.dll"), "SendMessageW",
+	                                           (void*)&dinput_send_message);
+}
+
+void kt_wine::wait_for_dinput_worker()
+{
+	if (!kt::wine("dinput"))
+		return;
+	if (!s_dinput_worker_window || !IsWindow(s_dinput_worker_window))
+		return;
+
+	DWORD_PTR result = 0;
+	SendMessageTimeoutW(s_dinput_worker_window, WM_NULL, 0, 0, SMTO_NORMAL, 3000, &result);
+}
+
+// ---------------------------------------------------------------------------------------------
 
 void kt_wine::before_threads()
 {
 	if (!kt::wine())
 		return;
 	serialize_flush_process_write_buffers();
+	dinput_notify_without_waiting();
 }
 
 void kt_wine::log_win32()
@@ -115,4 +182,6 @@ void kt_wine::log_win32()
 	if (!kt::wine())
 		return;
 	Msg("* kt [wine] flush: FlushProcessWriteBuffers one caller at a time, imports replaced: %d", s_flush_imports_replaced);
+	Msg("* kt [wine] dinput: the device refresh notice of Wine's DirectInput is waited for 100 ms at most, imports replaced: %d",
+	    s_dinput_imports_replaced);
 }

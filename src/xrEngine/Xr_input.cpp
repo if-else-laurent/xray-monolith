@@ -3,6 +3,7 @@
 
 #include "xr_input.h"
 #include "IInputReceiver.h"
+#include "kt_wine_win32.h" // kt [wine] #925
 //#include "../include/editor/ide.hpp"
 
 #ifndef _EDITOR
@@ -109,18 +110,23 @@ CInput::~CInput(void)
 	//_______________________
 
 	// Unacquire and release the device's interfaces
+	// kt [wine] #925: under Wine the worker of DirectInput must have nothing queued when a device is
+	// released, or the release waits for it for ever (kt_wine_win32.cpp, dinput)
 	if (pMouse)
 	{
 		pMouse->Unacquire();
+		kt_wine::wait_for_dinput_worker();
 		_RELEASE(pMouse);
 	}
 
 	if (pKeyboard)
 	{
 		pKeyboard->Unacquire();
+		kt_wine::wait_for_dinput_worker();
 		_RELEASE(pKeyboard);
 	}
 
+	kt_wine::wait_for_dinput_worker();
 	_SHOW_REF("Input: ", pDI);
 	_RELEASE(pDI);
 }

@@ -9,4 +9,7 @@ namespace kt_wine
 void before_threads();
 // Once the log is open: what before_threads did.
 void log_win32();
+// Before a DirectInput device is released (~CInput): lets the worker of Wine's DirectInput
+// empty its queue (dinput).
+void wait_for_dinput_worker();
 } // namespace kt_wine
