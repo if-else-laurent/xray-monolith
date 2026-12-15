@@ -38,6 +38,7 @@ public:
 	void load(IReader& file_stream);
 	IC void add(CSE_ALifeDynamicObject* object);
 	IC void remove(const ALife::_OBJECT_ID& id, bool no_assert = false);
+	IC bool kt_forget(CSE_ALifeDynamicObject* object); // kt (#543)
 	IC CSE_ALifeDynamicObject* object(const ALife::_OBJECT_ID& id, bool no_assert = false) const;
 	IC const OBJECT_REGISTRY& objects() const;
 	IC OBJECT_REGISTRY& objects();
