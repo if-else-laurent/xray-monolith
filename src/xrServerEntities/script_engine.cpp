@@ -41,6 +41,34 @@ extern Flags32 psAI_Flags;
 #endif //!XRSE_FACTORY_EXPORTS
 #include "lua.hpp"
 
+// kt (#942): the time of the main thread's outermost calls into Lua, by the function called (file:line it is defined
+// at); nested calls (Lua -> engine -> Lua) are inside their caller. Only while the [kt logic] count is on.
+static u32 kt_lua_depth = 0;
+static void kt_lua_enter(lua_State* L, int nargs, ::luabind::detail::kt_pcall_probe& p)
+{
+	if (!g_kt_frame.zones_on()) return;
+	p.entered = true;
+	if (kt_lua_depth++) return;
+	lua_Debug ar;
+	lua_pushvalue(L, -(nargs + 1));
+	if (!lua_getinfo(L, ">S", &ar)) return; // '>' takes the function off the stack
+	p.key = ar.source;
+	p.line = ar.linedefined;
+	if (KtTally::Slot* x = g_kt_tally_lua.find(p.key, p.line))
+		if (!x->name[0]) xr_sprintf(x->name, "%s:%d", ar.short_src, ar.linedefined);
+	p.start = CPU::QPC();
+}
+static void kt_lua_leave(lua_State* L, ::luabind::detail::kt_pcall_probe& p)
+{
+	kt_lua_depth--;
+	if (!p.start) return;
+	const u64 t = CPU::QPC() - p.start;
+	g_kt_frame.lua_t += t;
+	g_kt_frame.lua_calls++;
+	g_kt_frame.probes++;
+	g_kt_tally_lua.add(p.key, p.line, nullptr, t);
+}
+
 #ifdef USE_LUAJIT_ONE
 void jit_command(lua_State*, LPCSTR);
 #endif
@@ -387,34 +415,6 @@ extern void export_classes(lua_State* L);
 extern xr_unordered_map<xr_string, xr_set<xr_string>> unlocalizers;
 extern bool unlocalizerPassed;
 
-
-// kt (#942): the time of the main thread's outermost calls into Lua, by the function called (file:line it is defined
-// at); nested calls (Lua -> engine -> Lua) are inside their caller. Only while the [kt logic] count is on.
-static u32 kt_lua_depth = 0;
-static void kt_lua_enter(lua_State* L, int nargs, ::luabind::detail::kt_pcall_probe& p)
-{
-	if (!g_kt_frame.zones_on()) return;
-	p.entered = true;
-	if (kt_lua_depth++) return;
-	lua_Debug ar;
-	lua_pushvalue(L, -(nargs + 1));
-	if (!lua_getinfo(L, ">S", &ar)) return; // '>' takes the function off the stack
-	p.key = ar.source;
-	p.line = ar.linedefined;
-	if (KtTally::Slot* x = g_kt_tally_lua.find(p.key, p.line))
-		if (!x->name[0]) xr_sprintf(x->name, "%s:%d", ar.short_src, ar.linedefined);
-	p.start = CPU::QPC();
-}
-static void kt_lua_leave(lua_State* L, ::luabind::detail::kt_pcall_probe& p)
-{
-	kt_lua_depth--;
-	if (!p.start) return;
-	const u64 t = CPU::QPC() - p.start;
-	g_kt_frame.lua_t += t;
-	g_kt_frame.lua_calls++;
-	g_kt_frame.probes++;
-	g_kt_tally_lua.add(p.key, p.line, nullptr, t);
-}
 
 void CScriptEngine::init()
 {
