@@ -1202,6 +1202,9 @@ void CCC_Register()
 	// -kt_destroy_per_frame sets it at start, a script may set it later
 	CMD4(CCC_Integer, "kt_destroy_per_frame", (int*)&g_kt_destroy_per_frame, 0, 100000);
 	CMD1(CCC_KtPiece, "kt_piece");
+	// a neighbour's visuals read ahead, ms a frame; 0 - one visual a frame, every one at the edge of a step
+	// (world_test.py swaps)
+	CMD4(CCC_Float, "kt_ahead_budget", &g_kt_chunk.ahead_budget, 0.f, 100.f);
 	CMD1(CCC_SaveCFG, "cfg_save");
 	CMD1(CCC_LoadCFG, "cfg_load");
 	CMD1(CCC_DumpCVars, "dump_cvar");
