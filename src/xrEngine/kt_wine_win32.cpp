@@ -203,6 +203,31 @@ void kt_wine::end_process()
 }
 
 // ---------------------------------------------------------------------------------------------
+// close: a close request while a level runs opens the main menu (was 46f5d150f).
+//
+// CrossOver sends WM_CLOSE when the window is minimized and on some shortcuts of macOS, and the
+// game quit without asking, dropping the session. Under Wine a close request with a level
+// running opens the main menu instead; with the main menu already open it quits as before.
+// On Windows Alt+F4 and the cross quit as in Monolith.
+#include "IGame_Level.h"
+#include "IGame_Persistent.h"
+#include "XR_IOConsole.h"
+
+bool kt_wine::close_opens_menu()
+{
+	if (!kt::wine("close"))
+		return false;
+
+	IMainMenu* main_menu = g_pGamePersistent ? g_pGamePersistent->m_pMainMenu : NULL;
+	if (!g_pGameLevel || !main_menu || main_menu->IsActive())
+		return false;
+
+	Msg("* kt [wine] close request during the game, opening the main menu instead of quitting");
+	Console->Execute("main_menu on");
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------
 
 void kt_wine::before_threads()
 {

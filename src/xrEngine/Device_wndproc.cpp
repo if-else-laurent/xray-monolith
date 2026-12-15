@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MonitorList.h"
+#include "kt_wine_win32.h" // kt [wine] #925
 
 bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& result)
 {
@@ -52,8 +53,12 @@ bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
 		}
 	case WM_CLOSE:
 		{
-			Engine.Event.Defer("KERNEL:disconnect");
-			Engine.Event.Defer("KERNEL:quit");								 
+			// kt [wine] #925: under Wine a close request with a level running opens the main menu
+			if (!kt_wine::close_opens_menu())
+			{
+				Engine.Event.Defer("KERNEL:disconnect");
+				Engine.Event.Defer("KERNEL:quit");
+			}
 #ifdef INGAME_EDITOR
         if (editor())
             break;

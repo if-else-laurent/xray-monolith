@@ -14,4 +14,6 @@ void log_win32();
 void wait_for_dinput_worker();
 // At the end of WinMain: ends the process without the teardown of the runtime (exit).
 void end_process();
+// On WM_CLOSE: true when the request opened the main menu instead of quitting (close).
+bool close_opens_menu();
 } // namespace kt_wine
