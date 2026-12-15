@@ -460,6 +460,9 @@ void CCustomDevice::UpdateCL()
 	inherited::UpdateCL();
 
 	if (H_Parent() != Level().CurrentEntity()) return;
+	// kt (#786, Anomaly/GAMMA/Monolith): while a level goes (remove_objects), a device left without a parent while the
+	// actor is gone matched the null CurrentEntity and read Actor()->MovingState() - an access violation
+	if (!H_Parent() || !Actor()) return;
 
 	UpdateVisibility();
 

@@ -57,7 +57,7 @@ void CLevel::remove_objects()
 			ClientReceive();
 			ProcessGameEvents();
 			Objects.Update(false);
-            Objects.ProcessDestroyQueue();
+            Objects.ProcessDestroyQueueWhole(); // kt (#786): no cap or budget while the level goes
 #ifdef DEBUG
 			Msg						("Update objects list...");
 #endif // #ifdef DEBUG
