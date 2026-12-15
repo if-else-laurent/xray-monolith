@@ -194,6 +194,7 @@ void CALifeSpawnRegistry::load(IReader& file_stream, xrGUID* save_guid)
 		xr_delete(m_game_graph);
 		m_game_graph = overlaid;
 	}
+	m_game_graph->kt_claim(); // [world] after the overlays: the graph A-Life keeps is the one claimed
 	ai().game_graph(m_game_graph);
 
 	R_ASSERT2((header().graph_guid() == ai().game_graph().header().guid()) || ignore_save_incompatibility(),
