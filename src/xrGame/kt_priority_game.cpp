@@ -300,11 +300,16 @@ struct AppearStats
 static AppearStats s_appear[count];
 static u32 s_report_at = 0;
 
+static u32 s_asked_last[0x10000]; // when it asked last: the wait is one that goes on, asked every round
+
 void wanted(u16 id)
 {
-	// a mark older than 2 minutes is of an object that wanted once and went away
+	// a new wait when it did not ask for 10 s (a round of A-Life over the level is shorter): it went out of the radius (the actor turned away) and came back - the
+	// first measure (10.12) counted 50 s for a flesh at 180 m that asked once on the way there and again on the way back
 	const u32 now = _max(1u, Device.dwTimeGlobal);
-	if (!s_wanted[id] || now - s_wanted[id] > 120000)
+	const bool again = !s_wanted[id] || now - s_asked_last[id] > 10000;
+	s_asked_last[id] = now;
+	if (again)
 	{
 		s_wanted[id] = now;
 		CSE_ALifeDynamicObject* o = ai().get_alife() ? ai().alife().objects().object(id, true) : nullptr;
@@ -397,6 +402,7 @@ void forget_all()
 {
 	ZeroMemory(s_wanted, sizeof(s_wanted));
 	ZeroMemory(s_wanted_metres, sizeof(s_wanted_metres));
+	ZeroMemory(s_asked_last, sizeof(s_asked_last));
 	ZeroMemory(s_client_c, sizeof(s_client_c));
 	ZeroMemory(s_client_cls, sizeof(s_client_cls));
 	for (int c = 0; c < count; ++c)
