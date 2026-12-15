@@ -168,11 +168,33 @@ void kt_wine::wait_for_dinput_worker()
 }
 
 // ---------------------------------------------------------------------------------------------
+// d3dx: the D3D10 and D3DX libraries are loaded at start, not at the first save (was 6c86a6461).
+//
+// D3DX loads them on its own at the first game save (the preview picture of the save goes
+// through D3DX11LoadTextureFromTexture and D3DX11SaveTextureToMemory). An injected hook library
+// such as ReShade installs its hooks on these modules at the moment they are loaded; done in the
+// middle of the game, with the worker threads running, that hung the process on every save under
+// DXVK and DXMT. Here there is one thread. A library that is not there is simply not loaded.
+// On Windows the order of loading is left as Monolith has it.
+static void preload_d3dx()
+{
+	if (!kt::wine("d3dx"))
+		return;
+
+	static const char* const preload[] = {
+		"d3d10.dll", "d3d10core.dll", "d3d10_1.dll", "d3dcompiler_43.dll", "d3dx10_43.dll", "d3dx11_43.dll",
+	};
+	for (const char* name : preload)
+		LoadLibraryA(name);
+}
+
+// ---------------------------------------------------------------------------------------------
 
 void kt_wine::before_threads()
 {
 	if (!kt::wine())
 		return;
+	preload_d3dx();
 	serialize_flush_process_write_buffers();
 	dinput_notify_without_waiting();
 }
