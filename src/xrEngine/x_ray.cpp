@@ -1244,6 +1244,9 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	// here damn_keys_filter class instanse will be destroyed
 #endif // DEDICATED_SERVER
 
+	// kt [wine] #925: under Wine the process ends here, without the teardown of the runtime
+	kt_wine::end_process();
+
 	return 0;
 }
 

@@ -12,4 +12,6 @@ void log_win32();
 // Before a DirectInput device is released (~CInput): lets the worker of Wine's DirectInput
 // empty its queue (dinput).
 void wait_for_dinput_worker();
+// At the end of WinMain: ends the process without the teardown of the runtime (exit).
+void end_process();
 } // namespace kt_wine

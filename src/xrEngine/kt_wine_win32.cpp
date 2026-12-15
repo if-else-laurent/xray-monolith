@@ -189,6 +189,20 @@ static void preload_d3dx()
 }
 
 // ---------------------------------------------------------------------------------------------
+// exit: the process ends at the end of WinMain without the teardown of the runtime (was 4fb3c7b32).
+//
+// Everything is saved and the log is closed by then. Under Wine on macOS the PPL worker threads
+// deadlocked in FlushProcessWriteBuffers while the scheduler shut down, and the game never
+// exited. On Windows the static destructors and atexit of all libraries run as in Monolith.
+void kt_wine::end_process()
+{
+	if (!kt::wine("exit"))
+		return;
+
+	TerminateProcess(GetCurrentProcess(), 0);
+}
+
+// ---------------------------------------------------------------------------------------------
 
 void kt_wine::before_threads()
 {
