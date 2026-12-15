@@ -1490,8 +1490,9 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 			LoadLibraryA(name);
 	}
 
-	// Before anything starts a worker thread.
-	serialize_flush_process_write_buffers();
+	// #925 control run: layer A without the FlushProcessWriteBuffers lock (the log says imports replaced: -1).
+	if (false)
+		serialize_flush_process_write_buffers();
 	dinput_notify_without_waiting();
 
 	//DllMainOpenAL32(NULL, DLL_PROCESS_ATTACH, NULL);
