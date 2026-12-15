@@ -40,6 +40,14 @@ void FLOD::Load(LPCSTR N, IReader* data, u32 dwFlags)
 	{
 		kt_hidden = g_kt_chunk.foreign(g_kt_chunk.reading(), vis.sphere.P.x, vis.sphere.P.z) &&
 			!g_kt_chunk.replanted(g_kt_chunk.reading(), vis.sphere.P.x, vis.sphere.P.z);
+		// -kt_drop: the trees it stands for went, it goes with them (#638)
+		if (g_kt_chunk.drop_on && !children.empty())
+		{
+			bool all = true;
+			for (u32 i = 0; i < children.size() && all; i++)
+				all = ((dxRender_Visual*)children[i])->kt_dropped;
+			if (all) kt_hidden = kt_dropped = true;
+		}
 		kt_shift = g_kt_chunk.land_shift_at(vis.sphere.P.x, vis.sphere.P.z);
 		vis.sphere.P.y += kt_shift;
 		vis.box.min.y += kt_shift;
