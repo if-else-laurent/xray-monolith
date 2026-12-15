@@ -1017,7 +1017,8 @@ void CDSGraphManager::r_dsgraph_capture_lights()
 		CSector* sector = (CSector*)spatial->spatial.sector;
 		if (0 == sector) continue;
 
-		if (!RImplementation.HOM.visible(spatial->spatial.sphere)) continue;
+		// seamless world experiment (kt): this level's occluders know nothing of the land next to it
+		if (!sector->kt_chunk && !RImplementation.HOM.visible(spatial->spatial.sphere)) continue;
 
 		if ((spatial->spatial.type & STYPE_LIGHTSOURCE))
 		{
@@ -1131,7 +1132,7 @@ void CDSGraphManager::r_dsgraph_capture_dynamic(CObject* O)
 				if (0 == sector) continue;
 
 				// an object holding a layer bit, or holding an item with one, stays in the frame when occlusion hides it
-				if (i_mask[CDSGraphManager::fl_normal] && !RImplementation.HOM.visible(spatial->spatial.sphere)
+				if (i_mask[CDSGraphManager::fl_normal] && !sector->kt_chunk && !RImplementation.HOM.visible(spatial->spatial.sphere)
 					&& !(CDSGraphManager::bus_layer_bits && bus_layer_holder(spatial.get())))
 					continue;
 
