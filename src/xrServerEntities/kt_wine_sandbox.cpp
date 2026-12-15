@@ -31,8 +31,8 @@
 // disk of the host (-kt_nowine or -kt_wine_no:sandbox take it away there). On
 // Windows it is off unless asked for: -lua_sandbox confines, -lua_sandbox_audit
 // lets everything through and writes to the log what would have been refused;
-// -lua_sandbox_off switches it off everywhere. The command line is read from a
-// place scripts cannot write to.
+// -lua_sandbox_off switches it off everywhere. The keys come from the command line
+// and commandline.txt (kt::param), as Core.Params has them, read once at start.
 // ---------------------------------------------------------------------------
 
 namespace

@@ -14,15 +14,16 @@
 // There is no key to switch module A on under Windows: the import patches of dinput8 rely on
 // message numbers of Wine and are wrong on Windows.
 //
-// Everything here reads GetCommandLineA() itself and may be called before Core is initialized
-// (WinMain patches imports before the first worker thread exists).
+// Everything here reads the keys itself - GetCommandLineA() and commandline.txt, as Core.Params
+// has them - and may be called before Core is initialized (WinMain patches imports before the
+// first worker thread exists).
 
 namespace kt
 {
 // The names of the fixes of module A, as the log line and -kt_wine_no: give them.
 // layout (a draw without a fitting vertex layout is skipped) is not here: it is not gated,
 // Direct3D on Windows drops such a draw as well.
-static const char* const wine_fixes[] = {"flush", "dinput", "d3dx", "exit", "close", "crash", "sandbox", "tess"};
+inline constexpr const char* wine_fixes[] = {"flush", "dinput", "d3dx", "exit", "close", "crash", "sandbox", "tess"};
 
 // The process runs under Wine: ntdll exports wine_get_version. Keys are not looked at.
 XRCORE_API bool under_wine();
