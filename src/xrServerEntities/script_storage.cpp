@@ -334,6 +334,8 @@ void disable_os_funcs(lua_State* L)
 	lua_pop(L, 1);
 }
 
+#include "kt_wine_sandbox.h" // kt [wine] #925
+
 bool LoadKernelScriptToGlobal(lua_State* L, const char* name)
 {
 	string_path FileName;
@@ -447,6 +449,7 @@ void CScriptStorage::reinit()
 	bool isDebugEnabled = lua_debug;
 	luaopen_lua_extensions(lua(), isDebugEnabled);
 	disable_os_funcs(lua());
+	script_sandbox_restrict(lua()); // kt [wine] #925: under Wine scripts are kept to the game's folders
 
 	if (isDebugEnabled)
 	{
