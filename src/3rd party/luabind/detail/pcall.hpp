@@ -38,6 +38,7 @@ namespace luabind { namespace detail
 		unsigned long long start;
 		const void* key;
 		int line;
+		void* slot;
 		bool entered;
 	};
 	typedef void (*kt_pcall_enter_fn)(lua_State* L, int nargs, kt_pcall_probe& p);

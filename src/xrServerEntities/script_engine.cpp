@@ -49,13 +49,19 @@ static void kt_lua_enter(lua_State* L, int nargs, ::luabind::detail::kt_pcall_pr
 	if (!g_kt_frame.zones_on()) return;
 	p.entered = true;
 	if (kt_lua_depth++) return;
-	lua_Debug ar;
-	lua_pushvalue(L, -(nargs + 1));
-	if (!lua_getinfo(L, ">S", &ar)) return; // '>' takes the function off the stack
-	p.key = ar.source;
-	p.line = ar.linedefined;
-	if (KtTally::Slot* x = g_kt_tally_lua.find(p.key, p.line))
-		if (!x->name[0]) xr_sprintf(x->name, "%s:%d", ar.short_src, ar.linedefined);
+	// keyed by the function object itself; file:line it is defined at is read once, for a new slot (engine-contract)
+	p.key = lua_topointer(L, -(nargs + 1));
+	KtTally::Slot* x = g_kt_tally_lua.find(p.key, 0);
+	if (x && !x->name[0])
+	{
+		lua_Debug ar;
+		lua_pushvalue(L, -(nargs + 1));
+		if (lua_getinfo(L, ">S", &ar)) // '>' takes the function off the stack
+			xr_sprintf(x->name, "%s:%d", ar.short_src, ar.linedefined);
+		else
+			xr_strcpy(x->name, "?");
+	}
+	p.slot = x;
 	p.start = CPU::QPC();
 }
 static void kt_lua_leave(lua_State* L, ::luabind::detail::kt_pcall_probe& p)
@@ -66,7 +72,16 @@ static void kt_lua_leave(lua_State* L, ::luabind::detail::kt_pcall_probe& p)
 	g_kt_frame.lua_t += t;
 	g_kt_frame.lua_calls++;
 	g_kt_frame.probes++;
-	g_kt_tally_lua.add(p.key, p.line, nullptr, t);
+	if (KtTally::Slot* x = static_cast<KtTally::Slot*>(p.slot))
+	{
+		x->t += t;
+		x->n++;
+	}
+	else
+	{
+		g_kt_tally_lua.rest_t += t;
+		g_kt_tally_lua.rest_n++;
+	}
 }
 
 #ifdef USE_LUAJIT_ONE

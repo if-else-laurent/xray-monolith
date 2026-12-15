@@ -541,7 +541,7 @@ struct ENGINE_API KtFrameCost
 		shader_worst[0] = texture_worst[0] = model_worst[0] = frame_worst[0] = ui_worst[0] = 0;
 		zones_reset();
 	}
-	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), shader_n(0), shader_us(0), perf_s(60.f), journal(true), zones(true) { note[0] = 0; sched_step_thread = sched_rt_thread = 0; reset(); }
+	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), shader_n(0), shader_us(0), perf_s(60.f), journal(true), zones(true), zones_frame(false) { note[0] = 0; sched_step_thread = sched_rt_thread = 0; reset(); }
 	float perf_s; // -kt_perf_log <s>: the [kt perf] line of all frames every so many seconds, 0 off
 	bool journal; // -kt_frame_journal 0 turns the journal of every frame off (#685)
 	// the stages are counted for the long-frame lines and for the journal: either keeps them on
@@ -564,13 +564,16 @@ struct ENGINE_API KtFrameCost
 		z_count
 	};
 	bool zones; // -kt_logic_zones 0: off
+	// set by the main thread at the start of each frame: zones, -kt_frame_log on (the world keys) and a level, not a
+	// loading frame - the frames the [kt logic] lines tell; the plain game without the world keys pays nothing
+	bool zones_frame;
 	u64 zone_t[z_count]; // this frame, main thread
 	u64 seq_t; // all seqFrame consumers, this frame
 	u32 objects_updated; // UpdateCL calls this frame
 	u64 lua_t; // C++ -> Lua calls from the main thread (outermost only; a cross-cut, inside the leaves)
 	u32 lua_calls;
 	u32 probes; // the counter's own timed spots this frame (its price is about 2 QPC a probe)
-	bool zones_on() const { return zones && counting() && on_main(); }
+	bool zones_on() const { return zones_frame && on_main(); }
 	void zones_reset()
 	{
 		ZeroMemory(zone_t, sizeof(zone_t));

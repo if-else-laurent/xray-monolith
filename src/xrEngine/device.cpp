@@ -546,6 +546,8 @@ void CRenderDevice::on_idle()
 		}
 		kt_journal_frame(frame_ms, Device.Paused() != FALSE, IsMainMenuActive(), !g_loading_events.empty());
 		g_kt_frame.reset();
+		// kt (#942): this frame's parts of logic are counted only when its lines will tell them
+		g_kt_frame.zones_frame = g_kt_frame.zones && g_kt_frame.log_ms > 0.f && g_pGameLevel && g_loading_events.empty();
 	}
 
 #ifdef DEDICATED_SERVER

@@ -31,7 +31,7 @@ namespace luabind { namespace detail
 
 	int pcall(lua_State *L, int nargs, int nresults)
 	{
-		kt_pcall_probe kt_probe = {0, 0, 0, false};
+		kt_pcall_probe kt_probe = {0, 0, 0, 0, false};
 		if (kt_pcall_enter) kt_pcall_enter(L, nargs, kt_probe);
 		pcall_callback_fun e = get_pcall_callback();
 		int en = 0;
