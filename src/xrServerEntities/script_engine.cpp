@@ -50,16 +50,27 @@ static void kt_lua_enter(lua_State* L, int nargs, ::luabind::detail::kt_pcall_pr
 	p.entered = true;
 	if (kt_lua_depth++) return;
 	// keyed by the function object itself; file:line it is defined at is read once, for a new slot (engine-contract)
-	p.key = lua_topointer(L, -(nargs + 1));
+	p.key = lua_topointer(L, -(nargs + 1)); // reads only
 	KtTally::Slot* x = g_kt_tally_lua.find(p.key, 0);
 	if (x && !x->name[0])
 	{
-		lua_Debug ar;
-		lua_pushvalue(L, -(nargs + 1));
-		if (lua_getinfo(L, ">S", &ar)) // '>' takes the function off the stack
-			xr_sprintf(x->name, "%s:%d", ar.short_src, ar.linedefined);
+		// LuaJIT's getinfo('>') leaves a value that is not a function on the stack and answers 0: the copy stayed and
+		// lua_pcall called the first argument - "attempt to call a string value", FATAL in the user's copy (15.12 23:42).
+		// Only a function is asked, and the stack is put back to its height whatever getinfo did.
+		const int top = lua_gettop(L);
+		const int fn = top - nargs;
+		if (fn >= 1 && lua_type(L, fn) == LUA_TFUNCTION)
+		{
+			lua_Debug ar;
+			lua_pushvalue(L, fn);
+			if (lua_getinfo(L, ">S", &ar))
+				xr_sprintf(x->name, "%s:%d", ar.short_src, ar.linedefined);
+			else
+				xr_strcpy(x->name, "?");
+		}
 		else
-			xr_strcpy(x->name, "?");
+			xr_sprintf(x->name, "(%s)", fn >= 1 ? lua_typename(L, lua_type(L, fn)) : "none");
+		lua_settop(L, top);
 	}
 	p.slot = x;
 	p.start = CPU::QPC();
