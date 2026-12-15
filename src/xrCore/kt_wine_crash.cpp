@@ -51,6 +51,8 @@ void* kt_wine::crash_report_begin()
 
 void kt_wine::crash_report_end(void* watchdog)
 {
+	if (!kt::wine("crash"))
+		return;
 	if (!watchdog)
 		return;
 

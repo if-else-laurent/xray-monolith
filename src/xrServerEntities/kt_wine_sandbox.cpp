@@ -70,10 +70,8 @@ namespace
 		return length > 0 && 0 == strncmp(full, root, length) && (full[length] == 0 || full[length] == '\\');
 	}
 
-	void sandbox_init()
+	void sandbox_init(bool wanted)
 	{
-		// kt [wine] #925: on by itself under Wine only; elsewhere only by a key (the user, 15.12)
-		const bool wanted = kt::wine("sandbox") || kt::param("-lua_sandbox") || kt::param("-lua_sandbox_audit");
 		if (!wanted || kt::param("-lua_sandbox_off"))
 		{
 			sandbox_mode = sandbox_off;
@@ -92,6 +90,15 @@ namespace
 		    sandbox_root, sandbox_appdata, sandbox_gamedata);
 	}
 
+	// kt [wine] #925: on by itself under Wine only; elsewhere only by a key (the user, 15.12).
+	// Every function the engine calls starts here.
+	bool sandbox_on()
+	{
+		if (sandbox_mode == sandbox_unset)
+			sandbox_init(kt::wine("sandbox") || kt::param("-lua_sandbox") || kt::param("-lua_sandbox_audit"));
+		return sandbox_mode != sandbox_off;
+	}
+
 	int sandbox_lua_guard(const char* path, int what)
 	{
 		return script_path_allowed(path, what) ? 1 : 0;
@@ -106,10 +113,10 @@ namespace
 
 bool script_path_allowed(const char* path, int what)
 {
-	if (sandbox_mode == sandbox_unset)
-		sandbox_init();
+	if (!sandbox_on())
+		return true;
 	// Bytecode: see the known gaps above.
-	if (sandbox_mode == sandbox_off || what == LUAL_GUARD_BYTECODE || !path || !path[0])
+	if (what == LUAL_GUARD_BYTECODE || !path || !path[0])
 		return true;
 
 	string_path full;
@@ -132,6 +139,8 @@ bool script_path_allowed(const char* path, int what)
 
 bool script_path_allowed(const char* initial, const char* name, int what)
 {
+	if (!sandbox_on())
+		return true;
 	string_path full;
 	FS.update_path(full, initial, name ? name : "");
 	return script_path_allowed(full, what);
@@ -139,9 +148,7 @@ bool script_path_allowed(const char* initial, const char* name, int what)
 
 void script_sandbox_install()
 {
-	if (sandbox_mode == sandbox_unset)
-		sandbox_init();
-	if (sandbox_mode == sandbox_off)
+	if (!sandbox_on())
 		return;
 	luaL_setpathguard(&sandbox_lua_guard);
 }
@@ -149,9 +156,9 @@ void script_sandbox_install()
 // Takes from a Lua machine what runs native code.
 void script_sandbox_restrict(lua_State* L)
 {
-	script_sandbox_install();
-	if (sandbox_mode == sandbox_off)
+	if (!sandbox_on())
 		return;
+	script_sandbox_install();
 
 	lua_getglobal(L, "package");
 	if (lua_istable(L, -1))
