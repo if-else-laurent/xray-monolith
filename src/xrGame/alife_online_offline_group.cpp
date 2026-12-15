@@ -275,6 +275,19 @@ void CSE_ALifeOnlineOfflineGroup::try_switch_online()
 // Only a squad that stays online brings them: one brought online and sent offline with the squad in
 // the same call was spawned on the client after its destroy (the spawn waits for the models) and
 // lived there with no server object (soak, 2026-10-18).
+// kt (Anomaly, #866): the members brought back from a vertex off the world - the time of the last time, and whether it is
+// left there now. A member whose own game path leads off the world (a target on Agroprom) teleports there again as soon
+// as it is online (movement_manager_game, #404): brought back and teleported ~8 times a second for 26 s (soak 13.12,
+// 211 times). The second time within KT_OFF_WORLD_AGAIN it is left on that level's vertex, as the game leaves a member
+// that went through a level change; it is brought again once it was online by other means.
+struct kt_off_world_return
+{
+	u32 at;
+	bool left;
+};
+static xr_map<u16, kt_off_world_return> kt_off_world_returns;
+static const u32 KT_OFF_WORLD_AGAIN = 60000; // ms
+
 static void kt_bring_members_online(CSE_ALifeOnlineOfflineGroup* squad)
 {
 	if (!g_kt_chunk.active || !squad->m_bOnline)
@@ -284,7 +297,33 @@ static void kt_bring_members_online(CSE_ALifeOnlineOfflineGroup* squad)
 	{
 		CSE_ALifeDynamicObject* member = (*I).second;
 		if (member->m_bOnline)
+		{
+			if (!kt_off_world_returns.empty())
+			{
+				xr_map<u16, kt_off_world_return>::iterator kt_was = kt_off_world_returns.find(member->ID);
+				if (kt_was != kt_off_world_returns.end() && kt_was->second.left)
+					kt_off_world_returns.erase(kt_was);
+			}
 			continue;
+		}
+		// kt (#866): a member on a vertex of a level off the world whose return came back there within a minute is left
+		if (!kt_land_absent(member) && ai().game_graph().valid_vertex_id(member->m_tGraphID) &&
+			!ai().game_graph().kt_in_world(ai().game_graph().kt_level(member->m_tGraphID)))
+		{
+			kt_off_world_return& kt_last = kt_off_world_returns[member->ID];
+			if (kt_last.left)
+				continue;
+			if (kt_last.at && Device.dwTimeGlobal - kt_last.at < KT_OFF_WORLD_AGAIN)
+			{
+				kt_last.left = true;
+				Msg("* [kt alife] %s: member %s of the online squad is off the world again at vertex %u (%s) %u ms after it was brought back: left there, its own path leads off the world (#866)",
+				    squad->name_replace(), member->name_replace(), u32(member->m_tGraphID),
+				    ai().game_graph().header().level(ai().game_graph().vertex(member->m_tGraphID)->level_id()).name().c_str(),
+				    Device.dwTimeGlobal - kt_last.at);
+				continue;
+			}
+			kt_last.at = Device.dwTimeGlobal;
+		}
 		// kt (Anomaly, #349, #441): a member offline where the land is not loaded, or on a vertex off the world (its own
 		// game path took it there: GE_TELEPORT_OBJECT puts it on the other level's vertex and that level's node), was left
 		// there for good: nobody walks it - the squad is online and stands for it on no schedule. A companion stood
