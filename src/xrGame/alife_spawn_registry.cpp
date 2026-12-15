@@ -16,6 +16,7 @@
 #include "spawn_overlays.h"
 #include "patrol_path_storage.h"
 #include "graph_engine.h" // [world] the engine of a graph the claim grew
+#include "../xrEngine/kt_priority.h" // [world] kt_prio::active
 
 #pragma warning(push)
 #pragma warning(disable:4995)
@@ -189,9 +190,15 @@ void CALifeSpawnRegistry::load(IReader& file_stream, xrGUID* save_guid)
 		overlays.legacy_save(*save_guid);
 
 	VERIFY(!m_graph_buffer);
+	const u32 kt_file_vertices = m_game_graph->header().vertex_count();
 	CGameGraph* overlaid = overlays.apply_graph(*m_game_graph, m_graph_buffer);
 	if (overlaid)
 	{
+		// [world] the world's added vertices (-kt_graph_vertex) are numbered after the file's graph: overlays that add
+		// vertices of their own move that number and kt_claim refuses them all (saved_game_wrapper's #514 reads the file)
+		if (kt_prio::active() && overlaid->header().vertex_count() != kt_file_vertices)
+			Msg("! [kt world] the overlays changed the world graph's vertex count %u -> %u: the world's added vertices will not fit",
+			    kt_file_vertices, u32(overlaid->header().vertex_count()));
 		xr_delete(m_game_graph);
 		m_game_graph = overlaid;
 	}

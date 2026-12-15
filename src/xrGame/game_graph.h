@@ -87,7 +87,7 @@ public:
 #ifdef XRGAME_EXPORTS
 	// Seamless world experiment (kt). The levels that stand next to the base level (-kt_chunk with
 	// -kt_chunk_base) become one place for the simulation: their vertices are told to be on the base
-	// level (kt_claim, right after the graph is read), and once the merged AI map is there their
+	// level (kt_claim, once the overlays' graph, objects and paths are in), and once the merged AI map is there their
 	// points and nodes are moved into the world's coordinates and numbers (kt_place).
 	void kt_claim();
 	void kt_place(const class CLevelGraph& level_graph);
