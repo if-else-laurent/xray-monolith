@@ -112,8 +112,10 @@ void CLevel::g_sv_Spawn(CSE_Abstract* E)
 	if (E->ID < 0xffff)
 		if (CObject* kt_here = Objects.net_Find(E->ID))
 			// kt (#771): the old object only waits in the destroy queue (-kt_destroy_per_frame) - it goes now;
-			// kt [perf] #925: only under the cap - without it (0, the default) the queue goes whole each frame as in Monolith
-			if (!(g_kt_destroy_per_frame && kt_here->getDestroy() && Objects.kt_destroy_now(kt_here)))
+			// kt [perf] #925: only under the cap or the budget (#772) - without them (0, the default) the queue goes whole
+			// each frame as in Monolith
+			if (!((g_kt_destroy_per_frame || g_kt_destroy_budget_ms > 0.f) && kt_here->getDestroy() &&
+			      Objects.kt_destroy_now(kt_here)))
 		{
 			static u32 kt_seconds = 0;
 			const u32 n = ++kt_seconds;
