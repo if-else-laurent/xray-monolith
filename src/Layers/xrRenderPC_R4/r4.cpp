@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "r4.h"
+#include "kt_wine_render.h" // kt [wine] #925
 #include "../xrRender/fbasicvisual.h"
 #include "../../xrEngine/xr_object.h"
 #include "../../xrEngine/CustomHUD.h"
@@ -443,6 +444,8 @@ void CRender::create()
 
 	o.dx11_enable_tessellation = HW.FeatureLevel >= D3D_FEATURE_LEVEL_11_0 && ps_r2_ls_flags_ext.test(
 		R2FLAGEXT_ENABLE_TESSELLATION);
+	// kt [wine] #925: under Wine with DXMT tessellated models hide the rest of the frame
+	o.dx11_enable_tessellation = kt_wine::render_tessellation(o.dx11_enable_tessellation);
 
 	if (o.dx10_minmax_sm == MMSM_AUTODETECT)
 	{

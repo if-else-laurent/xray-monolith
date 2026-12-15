@@ -562,6 +562,7 @@
     <ClInclude Include="light_gi.h" />
     <ClInclude Include="r2_types.h" />
     <ClInclude Include="r4.h" />
+    <ClInclude Include="kt_wine_render.h" />
     <ClInclude Include="r4_rendertarget.h" />
     <ClInclude Include="r4_rendertarget_wallmarks.h" />
     <ClInclude Include="R_Backend_LOD.h" />
@@ -764,6 +765,7 @@
     <ClCompile Include="light_GI.cpp" />
     <ClCompile Include="r2_test_hw.cpp" />
     <ClCompile Include="r4.cpp" />
+    <ClCompile Include="kt_wine_render.cpp" />
     <ClCompile Include="r4_loader.cpp" />
     <ClCompile Include="r4_rendertarget.cpp" />
     <ClCompile Include="r4_rendertarget_accum_direct.cpp" />
