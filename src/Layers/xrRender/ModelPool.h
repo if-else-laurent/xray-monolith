@@ -84,6 +84,7 @@ public:
 	void Prefetch();
 	void Prefetch_One(LPCSTR N, bool assert = true);
 	bool Exists(LPCSTR N, bool no_prefetch = false);
+	int kt_textures_ahead(LPCSTR N, float budget_ms); // kt (#772, #251): IRender::kt_textures_ahead
 	void ClearPool(BOOL b_complete);
 
 	void dump();

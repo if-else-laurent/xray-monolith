@@ -7,6 +7,8 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+#include "../xrEngine/IGame_Level.h" // kt (#772): g_kt_chunk
+#include "../xrEngine/kt_priority.h"
 
 IC CALifeSwitchManager::CALifeSwitchManager(xrServer* server, LPCSTR section) :
 	inherited(server, section)
@@ -17,13 +19,19 @@ IC CALifeSwitchManager::CALifeSwitchManager(xrServer* server, LPCSTR section) :
 	seed(u32(CPU::QPC() & 0xffffffff));
 }
 
+// kt (#772 step 3, docs/world-priority.md 2.3): with the priority core the online and offline radii of the living are
+// at least -kt_gap metres apart (50): 10 % of a small radius let a squad at the edge come and go over and over (#771)
 IC float CALifeSwitchManager::online_distance() const
 {
+	if (g_kt_chunk.active && kt_prio::g_settings.on && m_offline_distance - m_online_distance < kt_prio::g_settings.gap_m)
+		return (_max(0.f, m_online_distance - (kt_prio::g_settings.gap_m - (m_offline_distance - m_online_distance)) * .5f));
 	return (m_online_distance);
 }
 
 IC float CALifeSwitchManager::offline_distance() const
 {
+	if (g_kt_chunk.active && kt_prio::g_settings.on && m_offline_distance - m_online_distance < kt_prio::g_settings.gap_m)
+		return (m_offline_distance + (kt_prio::g_settings.gap_m - (m_offline_distance - m_online_distance)) * .5f);
 	return (m_offline_distance);
 }
 

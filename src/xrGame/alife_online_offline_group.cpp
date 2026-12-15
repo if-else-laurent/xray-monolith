@@ -9,6 +9,7 @@
 #include "stdafx.h"
 #include "../xrEngine/IGame_Level.h"
 #include "xrServer_Objects_ALife_Monsters.h"
+#include "kt_priority_game.h" // kt (#772)
 #include "ai_space.h"
 #include "alife_simulator.h"
 #include "alife_object_registry.h"
@@ -222,7 +223,9 @@ void CSE_ALifeOnlineOfflineGroup::try_switch_online()
 	if (!can_switch_online())
 		return;
 
-	if (kt_land_absent(this) || kt_online_full(this))
+	// kt (#772 step 3): the frame's budget (kt_online_full) is asked by the squad's own try_switch_online below, once
+	// a member is in the radius
+	if (kt_land_absent(this))
 	{
 		on_failed_switch_online();
 		return;
@@ -252,6 +255,14 @@ void CSE_ALifeOnlineOfflineGroup::try_switch_online()
 		inherited1::try_switch_online();
 		return;
 	}
+	// kt (#772 step 4, #251): no member in the radius - one within the ring ahead has the squad's models read
+	if (g_kt_chunk.active)
+		for (I = m_members.begin(); I != E; ++I)
+			if (alife().graph().actor()->o_Position.distance_to((*I).second->o_Position) <= alife().online_distance() + kt_prio::g_settings.ahead_m)
+			{
+				kt_prio::ahead(this);
+				break;
+			}
 	on_failed_switch_online();
 }
 

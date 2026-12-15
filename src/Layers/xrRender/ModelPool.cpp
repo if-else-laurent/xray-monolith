@@ -10,6 +10,9 @@
 static thread_local BOOL t_force_discard = FALSE;
 static thread_local BOOL t_allow_children_duplicate = TRUE;
 
+#include "Shader.h" // kt (#772, #251): kt_textures_ahead walks a model's shaders
+#include "SH_Texture.h"
+
 #ifndef _EDITOR
 #include "../../xrEngine/IGame_Persistent.h"
 #include "../../xrEngine/fmesh.h"
@@ -519,6 +522,60 @@ void CModelPool::Prefetch_One(LPCSTR N, bool assert)
 	dxRender_Visual* V = Create(N, 0, assert);
 	if (V)
 		Delete(V,FALSE);
+}
+
+// kt (Anomaly/GAMMA/Monolith, #772 step 4, #251): the textures of a loaded model, ahead of its object coming online.
+// A texture is read and made on the GPU at its first draw (CTexture::apply_load), on the main thread: a squad of
+// GAMMA's stalkers coming online drew tens of new textures in one frame. The base model's shaders are the instances'.
+static bool kt_visual_textures(dxRender_Visual* V, const CTimer& timer, float budget_ms, bool& any)
+{
+	if (!V)
+		return true;
+	if (Shader* S = V->shader._get())
+		for (u32 e = 0; e < SHADER_ELEMENTS_MAX; ++e)
+		{
+			ShaderElement* E = S->E[e]._get();
+			if (!E)
+				continue;
+			for (u32 p = 0; p < E->passes.size(); ++p)
+			{
+				SPass* P = E->passes[p]._get();
+				STextureList* list = P ? P->T._get() : nullptr;
+				if (!list)
+					continue;
+				for (auto& one : *list)
+				{
+					CTexture* T = one.second._get();
+					if (!T || T->flags.bLoaded || T->flags.bLoading)
+						continue;
+					if (any && timer.GetElapsed_sec() * 1000.f >= budget_ms)
+						return false;
+					T->Load();
+					any = true;
+				}
+			}
+		}
+	if (xr_vector<IRenderVisual*>* children = V->get_children())
+		for (IRenderVisual* child : *children)
+			if (!kt_visual_textures(static_cast<dxRender_Visual*>(child), timer, budget_ms, any))
+				return false;
+	return true;
+}
+
+int CModelPool::kt_textures_ahead(LPCSTR N, float budget_ms)
+{
+	string_path low_name;
+	VERIFY(xr_strlen(N) < sizeof(low_name));
+	xr_strcpy(low_name, N);
+	strlwr(low_name);
+	if (strext(low_name)) *strext(low_name) = 0;
+	dxRender_Visual* base = Instance_Find(low_name);
+	if (!base)
+		return -1;
+	CTimer timer;
+	timer.Start();
+	bool any = false;
+	return kt_visual_textures(base, timer, budget_ms, any) ? 1 : 0;
 }
 
 bool CModelPool::Exists(LPCSTR N, bool no_prefetch)

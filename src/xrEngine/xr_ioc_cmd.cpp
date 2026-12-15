@@ -1208,6 +1208,9 @@ void CCC_Register()
 	// a neighbour's visuals read ahead, ms a frame; 0 - one visual a frame, every one at the edge of a step
 	// (world_test.py swaps)
 	CMD4(CCC_Float, "kt_ahead_budget", &g_kt_chunk.ahead_budget, 0.f, 100.f);
+	// kt (#772 step 3): the priority core - one frame budget and the collections' shares (kt_priority.cpp)
+	void kt_priority_commands();
+	kt_priority_commands();
 	CMD1(CCC_SaveCFG, "cfg_save");
 	CMD1(CCC_LoadCFG, "cfg_load");
 	CMD1(CCC_DumpCVars, "dump_cvar");
