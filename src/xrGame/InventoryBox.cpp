@@ -33,7 +33,11 @@ void CInventoryBox::OnEvent(NET_Packet& P, u16 type)
 			u16 id;
 			P.r_u16(id);
 			CObject* itm = Level().Objects.net_Find(id);
-			VERIFY(itm);
+			if (!itm)
+			{
+				Msg("! [kt] inventory box [%s]: event %d for an item [%d] that is not online", cName().c_str(), type, id);
+				break;
+			}
 			m_items.push_back(id);
 			itm->H_SetParent(this);
 			itm->setVisible(FALSE);
