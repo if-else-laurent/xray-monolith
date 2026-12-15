@@ -88,6 +88,8 @@ void CDetailManager::cache_Decompress(Slot* S)
 
 	DetailSlot& DS = QueryDB(D.sx, D.sz);
 	const int kt_piece = kt_slot_piece();
+	// kt: the slot's range of heights is the ground laid anew's (QueryDB): seat on the highest face (#478)
+	const bool kt_top = kt_slot_land();
 
 	// Select polygons
 	Fvector bC, bD;
@@ -241,6 +243,7 @@ RDEVICE.Statistic->TEST0.End		();
 					continue;
 
 				//Detect sector
+				bool kt_indoor = false;
 				if (RImplementation.pOutdoorSector)
 				{
 					CSector* sector = (CSector*)RImplementation.getSector(T.sector);
@@ -248,7 +251,8 @@ RDEVICE.Statistic->TEST0.End		();
 					bool kt_theirs = false;
 					for (void* extra : g_kt_chunk.sectors)
 						if (extra == (void*)sector) kt_theirs = true;
-					if (sector != RImplementation.pOutdoorSector && !kt_theirs)
+					kt_indoor = sector != RImplementation.pOutdoorSector && !kt_theirs;
+					if (kt_indoor && !kt_top)
 					{
 						no_push = true;
 						break;
@@ -256,6 +260,26 @@ RDEVICE.Statistic->TEST0.End		();
 				}
 
 				Fvector Tv[3] = {verts[T.verts[0]], verts[T.verts[1]], verts[T.verts[2]]};
+				if (kt_top)
+				{
+					// seamless world experiment (kt): on ground laid anew a tuft sits on the highest face its ray meets, as
+					// GSC's own code had it, with that face's normal, and is dropped when that face is indoors. The terrain
+					// normal's change took the first face in the query's order and stopped: where two faces lie one over
+					// the other in the slot's range (our skirt 0.2-0.3 m over our land at the ends of the embankment, #478)
+					// a tuft sat on the lower one, under the drawn ground - only its tips showed (the user's look at
+					// kt478-w3, 2026-11-23, (-320.3; 213.3)). Other slots as before, byte for byte.
+					if (CDB::TestRayTri(Item_P, dir, Tv, r_u, r_v, r_range, TRUE) && r_range >= 0)
+					{
+						float y_test = Item_P.y - r_range;
+						if (y_test > y)
+						{
+							y = y_test;
+							terrain_normal.mknormal(Tv[0], Tv[1], Tv[2]);
+							no_push = kt_indoor;
+						}
+					}
+					continue;
+				}
 				if (CDB::TestRayTri(Item_P, dir, Tv, r_u, r_v, r_range,TRUE))
 				{
 					if (r_range >= 0)
