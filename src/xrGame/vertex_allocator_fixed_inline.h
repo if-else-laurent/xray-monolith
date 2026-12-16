@@ -25,15 +25,18 @@ IC CFixedVertexAllocator::CDataStorage()
 	u32 byte_count;
 
 	// kt [world] #948: the world's count only under the world's keys
+	m_kt_reserved = reserved_vertex_count;
 #ifndef AI_COMPILER
-	const u32 count = (kt_world_vertex_count && kt_chunk_keys()) ? kt_world_vertex_count : reserved_vertex_count;
-#else
-	const u32 count = reserved_vertex_count;
+	if (kt_world_vertex_count && kt_chunk_keys())
+	{
+		m_kt_reserved = kt_world_vertex_count;
+		Msg("* [kt world] the path search reserves %u vertices", m_kt_reserved);
+	}
 #endif
-	byte_count = count * sizeof(CGraphVertex);
+	byte_count = m_kt_reserved * sizeof(CGraphVertex);
 	//	m_vertices				= xr_alloc<CGraphVertex>(reserved_vertex_count);
 	//	ZeroMemory				(m_vertices,byte_count);
-	m_vertices.resize(count);
+	m_vertices.resize(m_kt_reserved);
 	memory_usage += byte_count;
 }
 
@@ -58,7 +61,7 @@ IC u32 CFixedVertexAllocator::get_visited_node_count() const
 TEMPLATE_SPECIALIZATION
 IC typename CFixedVertexAllocator::CGraphVertex&CFixedVertexAllocator::create_vertex()
 {
-	VERIFY(m_vertex_count < m_vertices.size() - 1); // kt [world] #948: the count reserved, world or not
+	VERIFY(m_vertex_count < m_kt_reserved - 1); // kt [world] #948: the count reserved, world or not
 	return (*(m_vertices.begin() + m_vertex_count++));
 }
 
