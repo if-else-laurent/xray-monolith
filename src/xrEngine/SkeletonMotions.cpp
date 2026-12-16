@@ -290,18 +290,23 @@ motions_container::~motions_container()
 
 bool motions_container::has(shared_str key)
 {
+	xrCriticalSectionGuard guard(&cs);
 	return (container.find(key) != container.end());
 }
 
 motions_value* motions_container::dock(shared_str key, IReader* data, vecBones* bones)
 {
+	xrCriticalSectionGuard guard(&cs);
 	motions_value* result = 0;
 	SharedMotionsMapIt I = container.find(key);
 	if (I != container.end()) result = I->second;
 	if (0 == result)
 	{
+		// kt (#467, Anomaly): the sweep may clean an unreferenced entry between has() and dock - no data,
+		// no entry: the caller reads the file
+		if (!data)
+			return 0;
 		// loading motions
-		VERIFY(data);
 		result = xr_new<motions_value>();
 		result->m_dwReference = 0;
 		BOOL bres = result->load(key.c_str(), data, bones);
@@ -310,11 +315,14 @@ motions_value* motions_container::dock(shared_str key, IReader* data, vecBones* 
 		else
 			xr_delete(result);
 	}
+	if (result)
+		result->m_dwReference++; // kt (#467): under cs, before clean() can see 0
 	return result;
 }
 
 void motions_container::clean(bool force_destroy)
 {
+	xrCriticalSectionGuard guard(&cs);
 	SharedMotionsMapIt it = container.begin();
 	SharedMotionsMapIt _E = container.end();
 	if (force_destroy)
@@ -347,6 +355,26 @@ void motions_container::clean(bool force_destroy)
 	}
 }
 
+void motions_container::kt_stats(u32& items, u32& unused, u32& kb, u32& unused_kb)
+{
+	xrCriticalSectionGuard guard(&cs);
+	u64 sz = 0, unused_sz = 0;
+	items = unused = 0;
+	for (SharedMotionsMapIt it = container.begin(); it != container.end(); ++it)
+	{
+		u32 cur = it->second->mem_usage();
+		++items;
+		sz += cur;
+		if (0 == it->second->m_dwReference)
+		{
+			++unused;
+			unused_sz += cur;
+		}
+	}
+	kb = u32(sz / 1024);
+	unused_kb = u32(unused_sz / 1024);
+}
+
 void motions_container::dump()
 {
 	SharedMotionsMapIt it = container.begin();
@@ -356,7 +384,7 @@ void motions_container::dump()
 	for (u32 k = 0; it != _E; k++, it++)
 	{
 		sz += it->second->mem_usage();
-		Msg("#%3d: [%3d/%5d Kb] - %s", k, it->second->m_dwReference, it->second->mem_usage() / 1024, it->first.c_str());
+		Msg("#%3d: [%3d/%5d Kb] - %s", k, it->second->m_dwReference.load(), it->second->mem_usage() / 1024, it->first.c_str());
 	}
 	Msg("--- items: %d, mem usage: %d Kb ", container.size(), sz / 1024);
 	Log("--- motion container --- end.");
@@ -396,9 +424,7 @@ bool CMotionDef::StopAtEnd()
 
 bool shared_motions::create(shared_str key, IReader* data, vecBones* bones)
 {
-	motions_value* v = g_pMotionsContainer->dock(key, data, bones);
-	if (0 != v)
-		v->m_dwReference++;
+	motions_value* v = g_pMotionsContainer->dock(key, data, bones); // the reference is taken in dock
 	destroy();
 	p_ = v;
 	return (0 != v);

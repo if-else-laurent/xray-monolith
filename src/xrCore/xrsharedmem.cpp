@@ -36,6 +36,7 @@ smem_value* smem_container::dock(u32 dwCRC, u32 dwLength, void* ptr)
 		CopyMemory(result->value, ptr, dwLength);
 		container.emplace(key{dwCRC, dwLength, result->value, content_hash}, result);
 	}
+	result->dwReference.fetch_add(1, std::memory_order_relaxed); // kt (#467): before clean() can see 0
 
 	return result;
 }
@@ -55,6 +56,24 @@ void smem_container::clean()
 			++it;
 	}
 	cs.Leave();
+}
+
+void smem_container::kt_stats(u32& blocks, u64& bytes, u32& unused, u64& unused_bytes)
+{
+	blocks = unused = 0;
+	bytes = unused_bytes = 0;
+	xrCriticalSectionGuard guard(cs);
+	for (const auto& item : container)
+	{
+		const smem_value* value = item.second;
+		++blocks;
+		bytes += value->dwLength;
+		if (0 == value->dwReference.load(std::memory_order_relaxed))
+		{
+			++unused;
+			unused_bytes += value->dwLength;
+		}
+	}
 }
 
 void smem_container::dump()

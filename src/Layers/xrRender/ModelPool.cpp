@@ -2,6 +2,7 @@
 #pragma hdrstop
 
 #include "ModelPool.h"
+#include "xrRender_console.h" // kt (#467): r__kt_model_idle
 
 // The spawn prefetch thread creates and releases models while the main thread does the same. These two
 // flags describe the call in progress, so each thread needs its own; and the pool, the registry and the
@@ -99,11 +100,13 @@ dxRender_Visual* CModelPool::Instance_Duplicate(dxRender_Visual* V)
 	N->Spawn();
 	{
 		// inc ref counter
-		xrSRWLockGuard g(ModelsLock, true);
+		// kt (#467): exclusive - refs (and kt_zero_since) are written, two threads may duplicate at once
+		xrSRWLockGuard g(ModelsLock);
 		auto it = std::lower_bound(Models.begin(), Models.end(), V, std::less<>{});
 		if (it != Models.end() && it->model == V)
 		{
 			it->refs++;
+			it->kt_zero_since = 0;
 		}
 		return N;
 	}
@@ -180,40 +183,50 @@ dxRender_Visual* CModelPool::Instance_Register(LPCSTR N, dxRender_Visual* V)
 {
 	// Registration
 	shared_str S(N);
-	xrSRWLockGuard g(ModelsLock);
-
-	// Double-check for duplicate model
-	for (auto& M : Models)
+	dxRender_Visual* existing = nullptr;
 	{
-		if (M.name == S)
+		xrSRWLockGuard g(ModelsLock);
+
+		// Double-check for duplicate model
+		for (auto& M : Models)
 		{
-			// Increment the reference count
-			M.refs++;
+			if (M.name == S)
+			{
+				existing = M.model;
+				break;
+			}
+		}
 
-			// Destroy the redundant one we just loaded
-			V->Release();
-			xr_delete(V);
+		if (!existing)
+		{
+			ModelDef M;
+			M.name = S;
+			M.model = V;
 
-			// Return the existing model
-			return M.model;
+			auto it = std::lower_bound(Models.begin(), Models.end(), V, std::less<>{});
+			Models.insert(it, std::move(M));
+			return V;
 		}
 	}
 
-	ModelDef M;
-	M.name = S;
-	M.model = V;
-
-	auto it = std::lower_bound(Models.begin(), Models.end(), V, std::less<>{});
-	Models.insert(it, std::move(M));
-
-	return V;
+	// kt (#467, Monolith): the redundant copy is destroyed after ModelsLock - its children go back through
+	// Delete -> PoolLock, while Discard holds PoolLock and waits for ModelsLock (order PoolLock -> ModelsLock).
+	// No refs++ here: the caller (Create) counts the reference by Instance_Duplicate, the base would never
+	// reach 0 refs and never be let go.
+	V->Release();
+	xr_delete(V);
+	return existing;
 }
 
 
 void CModelPool::Destroy()
 {
 	// Pool
-	Pool.clear();
+	{
+		xrCriticalSectionGuard pool_guard(&PoolLock);
+		Pool.clear();
+		kt_pool_time.clear();
+	}
 
 	// Registry
 	while (!Registry.empty())
@@ -249,6 +262,9 @@ void CModelPool::Destroy()
 CModelPool::CModelPool()
 {
 	bLogging = TRUE;
+	kt_last_sweep = 0;
+	kt_swept_instances = 0;
+	kt_swept_bases = 0;
 	g_pMotionsContainer = xr_new<motions_container>();
 }
 
@@ -287,52 +303,52 @@ dxRender_Visual* CModelPool::Create(const char* name, IReader* data, bool assert
 	strlwr(low_name);
 	if (strext(low_name)) *strext(low_name) = 0;
 	
-	// 0. Search POOL
-	dxRender_Visual* pooled = nullptr;
+	// kt (#467): the pool search, the base lookup and its clone under PoolLock - the sweep (under PoolLock)
+	// may let the base go once its last instance is discarded; the base is read without it, so that the
+	// main thread does not wait for a model the prefetch thread is reading
 	{
 		xrCriticalSectionGuard pool_guard(&PoolLock);
+
+		// 0. Search POOL
 		POOL_IT it = Pool.find(low_name);
 		if (it != Pool.end())
 		{
-			pooled = it->second;
+			// 1. Instance found
+			dxRender_Visual* Model = it->second;
 			Pool.erase(it);
+			kt_pool_time.erase(Model);
+			Model->Spawn();
+			return Model;
 		}
-	}
-	if (pooled)
-	{
-		// 1. Instance found
-		pooled->Spawn();
-		return pooled;
-	}
-	else
-	{
-		// 1. Search for already loaded model (reference, base model)
-		dxRender_Visual* Base = Instance_Find(low_name);
 
-		if (0 == Base)
+		// 1. Search for already loaded model (reference, base model); if found - return (cloned) reference
+		if (dxRender_Visual* Base = Instance_Find(low_name))
 		{
-			// 2. If not found
-			t_allow_children_duplicate = FALSE;
-			if (data) Base = Instance_Load(low_name, data, TRUE);
-			else Base = Instance_Load(low_name, TRUE, assert);
-			if (!Base)
-			{
-				// If not found and assert is false, return nullptr
-				return nullptr;
-			}
-			t_allow_children_duplicate = TRUE;
-#ifdef _EDITOR
-			if (!Base)		return 0;
-#endif
-		}
-		// 3. If found - return (cloned) reference
-		dxRender_Visual* Model = Instance_Duplicate(Base);
-		{
-			xrCriticalSectionGuard pool_guard(&PoolLock);
+			dxRender_Visual* Model = Instance_Duplicate(Base);
 			Registry.insert(mk_pair(Model, low_name));
+			return Model;
 		}
-		return Model;
 	}
+
+	// 2. If not found - load and register it (Instance_Register keeps the first of two loaded at once)
+	const BOOL children_duplicate = t_allow_children_duplicate;
+	t_allow_children_duplicate = FALSE;
+	dxRender_Visual* Loaded = data ? Instance_Load(low_name, data, TRUE) : Instance_Load(low_name, TRUE, assert);
+	t_allow_children_duplicate = children_duplicate;
+	if (!Loaded)
+	{
+		// If not found and assert is false, return nullptr
+		return nullptr;
+	}
+
+	// 3. Return (cloned) reference; the base was registered just now, a sweep lets it go only when idle
+	xrCriticalSectionGuard pool_guard(&PoolLock);
+	dxRender_Visual* Base = Instance_Find(low_name);
+	if (!Base)
+		return nullptr;
+	dxRender_Visual* Model = Instance_Duplicate(Base);
+	Registry.insert(mk_pair(Model, low_name));
+	return Model;
 }
 
 dxRender_Visual* CModelPool::CreateChild(LPCSTR name, IReader* data)
@@ -344,13 +360,20 @@ dxRender_Visual* CModelPool::CreateChild(LPCSTR name, IReader* data)
 	if (strext(low_name)) *strext(low_name) = 0;
 
 	// 1. Search for already loaded model
-	dxRender_Visual* Base = Instance_Find(low_name);
-	//.	if (0==Base) Base	 	= Instance_Load(name,data,FALSE);
-	if (0 == Base)
 	{
-		if (data) Base = Instance_Load(low_name, data,FALSE);
-		else Base = Instance_Load(low_name,FALSE);
+		// kt (#467, Anomaly): a registered base is never given itself - it was freed with the parent while
+		// Models still named it. Children of a registered model being loaded are its own (a skeleton's m_lod
+		// is freed by ~CKinematics as an original), so then an own copy is read below; otherwise a clone,
+		// under PoolLock so that the sweep does not let the base go in between.
+		xrCriticalSectionGuard pool_guard(&PoolLock);
+		if (t_allow_children_duplicate)
+			if (dxRender_Visual* Base = Instance_Find(low_name))
+				return Instance_Duplicate(Base);
 	}
+	dxRender_Visual* Base;
+	//.	if (0==Base) Base	 	= Instance_Load(name,data,FALSE);
+	if (data) Base = Instance_Load(low_name, data,FALSE);
+	else Base = Instance_Load(low_name,FALSE);
 
 	dxRender_Visual* Model = t_allow_children_duplicate ? Instance_Duplicate(Base) : Base;
 	return Model;
@@ -387,7 +410,7 @@ void CModelPool::DeleteInternal(dxRender_Visual* & V, BOOL bDiscard)
 				V->ResetShaderTexture();
             }
 
-			Pool.insert(mk_pair(it->second, V));
+			kt_pool_put(it->second, V);
 		}
 		else
 		{
@@ -436,6 +459,8 @@ void CModelPool::DeleteQueue()
 	}
 	for (u32 it = 0; it < queued.size(); it++)
 		DeleteInternal(queued[it]);
+
+	kt_Sweep(); // kt (#467): called each frame by the renderer's OnFrame, outside rendering
 }
 
 void CModelPool::DeleteQueuedDeffer()
@@ -455,6 +480,7 @@ void CModelPool::Discard(dxRender_Visual* & V, BOOL b_complete)
 {
 	//
 	xrCriticalSectionGuard pool_guard(&PoolLock);
+	kt_pool_time.erase(V);
 	REGISTRY_IT it = Registry.find(V);
 	if (it != Registry.end())
 	{
@@ -485,6 +511,8 @@ void CModelPool::Discard(dxRender_Visual* & V, BOOL b_complete)
 				{
 					if (I->refs > 0)
 						I->refs--;
+					if (0 == I->refs)
+						I->kt_zero_since = Device.dwTimeContinual; // kt (#467): kept for reuse, swept when idle
 					break;
 				}
 			}
@@ -519,6 +547,10 @@ void CModelPool::Prefetch()
 
 void CModelPool::Prefetch_One(LPCSTR N, bool assert)
 {
+	// kt (#467): a model still in the pool or loaded is left as it is - the level's set of prefetched names
+	// no longer skips a model the sweep let go
+	if (Exists(N, true))
+		return;
 	dxRender_Visual* V = Create(N, 0, assert);
 	if (V)
 		Delete(V,FALSE);
@@ -643,10 +675,131 @@ void CModelPool::ClearPool(BOOL b_complete)
 		Discard(_I->second, b_complete);
 	}
 	Pool.clear();
+	kt_pool_time.clear();
+}
+
+
+// kt (#467, Anomaly): the pool used to keep every model ever created. An instance given back went into
+// Pool for reuse and stayed there until a level change; its base model (vertices, bones, motions - the
+// motions and skinned vertices in g_pSharedMemoryContainer) stayed for the whole session even after the
+// level change (ClearPool(FALSE) only drops the count), and the shared blocks themselves were never freed
+// in a release build (Memory.mem_compact cleans them only under DEBUG_MEMORY_MANAGER). On one level and
+// in the seamless world this grows with every new kind of item, body and monster met (night soak
+// v0.0.21: bases 304 -> 582, pooled instances 669 -> 1312 in 4 h, heap +150 MB/h).
+// The sweep: every 2 s, outside rendering, under PoolLock (Create/CreateChild find and clone a base under
+// it, so a base is never let go between the two): of the pooled instances of one name the extra ones idle
+// for idle/4 go, the last one after idle; a base without instances for idle goes; then the unreferenced
+// motions and shared blocks are freed. A model needed again is loaded again (as after a level change).
+// r__kt_model_idle 0 turns it off.
+void CModelPool::kt_pool_put(const shared_str& name, dxRender_Visual* V)
+{
+	// PoolLock held by the caller
+	Pool.insert(mk_pair(name, V));
+	kt_pool_time[V] = Device.dwTimeContinual;
+}
+
+void CModelPool::kt_delete_base(xr_vector<ModelDef>::iterator I)
+{
+	// the same as the b_complete branch of Discard; PoolLock and ModelsLock (exclusive) held by the caller.
+	// The base's children come back through Delete -> Discard -> PoolLock (recursive on this thread).
+	t_force_discard = TRUE;
+	I->model->Release();
+	xr_delete(I->model);
+	Models.erase(I);
+	t_force_discard = FALSE;
+}
+
+void CModelPool::kt_Sweep()
+{
+	if (ps_r__kt_model_idle <= 0)
+		return;
+	const u32 now = Device.dwTimeContinual;
+	if (now - kt_last_sweep < 2000)
+		return;
+	kt_last_sweep = now;
+
+	xrCriticalSectionGuard pool_guard(&PoolLock);
+	// at least a minute: a base registered by Create is cloned a moment later, outside PoolLock between
+	const u32 idle_last = u32(_max(ps_r__kt_model_idle, 60)) * 1000;
+	const u32 idle_extra = idle_last / 4;
+	u32 budget = 32; // a frame does not pay for more
+	bool freed = false;
+
+	// 1. pooled instances
+	for (POOL_IT it = Pool.begin(); it != Pool.end() && budget;)
+	{
+		POOL_IT group_end = Pool.upper_bound(it->first);
+		auto idle_of = [&](dxRender_Visual* V) -> u32
+		{
+			auto t = kt_pool_time.find(V);
+			return (t != kt_pool_time.end()) ? now - t->second : 0;
+		};
+		u32 least_idle = u32(-1);
+		for (POOL_IT j = it; j != group_end; ++j)
+			least_idle = _min(least_idle, idle_of(j->second));
+		bool kept_newest = false;
+		for (POOL_IT j = it; j != group_end && budget;)
+		{
+			u32 idle = idle_of(j->second);
+			bool is_newest = !kept_newest && idle == least_idle;
+			if (is_newest)
+				kept_newest = true;
+			if (idle >= (is_newest ? idle_last : idle_extra))
+			{
+				dxRender_Visual* V = j->second;
+				j = Pool.erase(j);
+				Discard(V, TRUE); // drops the base too when this was its last instance
+				++kt_swept_instances;
+				--budget;
+				freed = true;
+			}
+			else
+				++j;
+		}
+		it = group_end;
+	}
+
+	// 2. bases left without instances (ClearPool(FALSE) on a level change keeps them)
+	{
+		xrSRWLockGuard g(ModelsLock);
+		for (u32 i = 0; i < Models.size() && budget;)
+		{
+			auto I = Models.begin() + i;
+			if (0 != I->refs)
+			{
+				I->kt_zero_since = 0;
+				++i;
+				continue;
+			}
+			if (0 == I->kt_zero_since)
+			{
+				I->kt_zero_since = now ? now : 1;
+				++i;
+				continue;
+			}
+			if (now - I->kt_zero_since < idle_last)
+			{
+				++i;
+				continue;
+			}
+			kt_delete_base(I);
+			++kt_swept_bases;
+			--budget;
+			freed = true;
+		}
+	}
+
+	// 3. what nobody references any more
+	if (freed)
+	{
+		g_pMotionsContainer->clean(false);
+		g_pSharedMemoryContainer->clean();
+	}
 }
 
 void CModelPool::dump()
 {
+	xrCriticalSectionGuard pool_guard(&PoolLock); // kt (#467): before ModelsLock, the pool's lock order
 	Log("--- model pool --- begin:");
 	u32 sz = 0;
 	u32 k = 0;
@@ -679,6 +832,25 @@ void CModelPool::dump()
 		}
 	}
 	Msg("--- instances: %d, free %d, mem usage: %d Kb ", k, free_cnt, sz / 1024);
+	{
+		// kt (#467): what the pool really holds - base models of every kind (the list above shows only
+		// skeletons), the pooled (unused) instances, bases without any instance, and what the sweep let go
+		u32 bases = 0, bases_idle = 0;
+		for (auto& M : Models)
+		{
+			++bases;
+			if (0 == M.refs) ++bases_idle;
+		}
+		u32 m_items = 0, m_unused = 0, m_kb = 0, m_unused_kb = 0;
+		g_pMotionsContainer->kt_stats(m_items, m_unused, m_kb, m_unused_kb);
+		u32 s_blocks = 0, s_unused = 0;
+		u64 s_bytes = 0, s_unused_bytes = 0;
+		g_pSharedMemoryContainer->kt_stats(s_blocks, s_bytes, s_unused, s_unused_bytes);
+		Msg("--- kt pool: bases %u (no instance %u), pooled %u, swept instances %u, swept bases %u, idle %d s",
+			bases, bases_idle, (u32)Pool.size(), kt_swept_instances, kt_swept_bases, ps_r__kt_model_idle);
+		Msg("--- kt pool: motions %u (%u Kb), unreferenced %u (%u Kb); smem blocks %u (%u Kb), unreferenced %u (%u Kb)",
+			m_items, m_kb, m_unused, m_unused_kb, s_blocks, u32(s_bytes / 1024), s_unused, u32(s_unused_bytes / 1024));
+	}
 	Log("--- model pool --- end.");
 }
 
