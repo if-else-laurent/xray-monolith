@@ -1028,7 +1028,11 @@ void IGame_Level::OnRender()
 void IGame_Level::OnFrame()
 {
 	PROF_EVENT("IGame_Level::OnFrame", PROF_CAT(GameLogic));
-	kt_stream_tick();
+	{
+		// kt (#949): the stage stream again, as on seamless - the journal's column, [kt frame] and a part of [kt logic]'s level
+		KtFrameScope kt_cost(KtFrameCost::stream);
+		kt_stream_tick();
+	}
 	// Log ("- level:on-frame: ",u32(Device.dwFrame));
 	// if (_abs(Device.fTimeDelta)<EPS_S) return;
 

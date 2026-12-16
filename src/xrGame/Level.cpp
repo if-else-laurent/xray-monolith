@@ -1560,8 +1560,11 @@ void CLevel::OnFrame()
 	}
 #endif
 
-	kt_hold_actor();
-	kt_hold_load_screen();
+	{
+		KtZoneScope kt_zone(KtFrameCost::z_l_world); // kt (#942): the parts of logic
+		kt_hold_actor();
+		kt_hold_load_screen();
+	}
 
 	if (m_bNeed_CrPr)
 	{
@@ -1692,7 +1695,10 @@ void CLevel::OnFrame()
 		}
 	}
 
-	kt_watch_location(); // seamless world experiment (kt)
+	{
+		KtZoneScope kt_zone(KtFrameCost::z_l_world);
+		kt_watch_location(); // seamless world experiment (kt)
+	}
 
 	// update static sounds
 	if (!g_dedicated_server)
