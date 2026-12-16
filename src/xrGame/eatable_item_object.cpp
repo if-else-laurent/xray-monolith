@@ -9,6 +9,8 @@
 #include "stdafx.h"
 #include "eatable_item_object.h"
 
+bool kt_item_rests(CGameObject* self, const CInventoryItem* item); // kt (#945)
+
 CEatableItemObject::CEatableItemObject()
 {
 }
@@ -90,6 +92,11 @@ void CEatableItemObject::UpdateCL()
 {
 	CPhysicItem::UpdateCL();
 	CEatableItem::UpdateCL();
+}
+
+BOOL CEatableItemObject::CrowByDistance()
+{
+	return !kt_item_rests(this, this);
 }
 
 void CEatableItemObject::OnEvent(NET_Packet& P, u16 type)

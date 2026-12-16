@@ -395,7 +395,7 @@ void CObject::UpdateCL()
 		MakeMeCrow();
 	else if (AlwaysTheCrow())
 		MakeMeCrow();
-	else
+	else if (CrowByDistance()) // kt (#945)
 	{
 		float dist = Device.vCameraPosition.distance_to_sqr(Position());
 		if (dist < CROW_RADIUS * CROW_RADIUS)

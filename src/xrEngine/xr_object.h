@@ -143,6 +143,9 @@ public:
 
 	ICF void IAmNotACrowAnyMore() { Props.crow = false; }
 	virtual BOOL AlwaysTheCrow() { return FALSE; }
+	// kt (#945): FALSE - nearness to the camera alone does not bring UpdateCL every frame (an item
+	// lying in a box or in a ruck); the schedule, a render, a new parent still do
+	virtual BOOL CrowByDistance() { return TRUE; }
 	ICF bool AmICrow() const { return !!Props.crow; }
 
 	// Network

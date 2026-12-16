@@ -2691,6 +2691,7 @@ public:
 		CCC_Mask::Execute(args);
 	}
 };
+extern int g_kt_child_crow; // kt (#945)
 
 void CCC_RegisterCommands()
 {
@@ -2911,6 +2912,8 @@ void CCC_RegisterCommands()
 	// game's own flag (aiIgnoreActor) lives only in the developers' builds, under the name
 	// ai_ignore_actor; ours has its own name so that a release build does not answer to that one.
 	CMD3(CCC_KtWorldMask, "kt_ai_ignore_actor", &g_kt_ai, 1);
+	// kt (#945): 1 - items in boxes and rucks are not updated every frame for being near the camera
+	CMD4(CCC_Integer, "kt_child_crow", &g_kt_child_crow, 0, 1);
 
 	// Physics
 	CMD1(CCC_PHFps, "ph_frequency");

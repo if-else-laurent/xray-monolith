@@ -9,6 +9,31 @@
 //#include "stdafx.h"
 #include "pch_script.h"
 #include "inventory_item_object.h"
+#include "InventoryBox.h"
+#include "InventoryOwner.h"
+#include "Level.h"
+
+// kt (#945, Anomaly/GAMMA/Monolith): an object near the camera puts itself into the next frame's
+// UpdateCL (CObject::UpdateCL, CROW_RADIUS), parented or not. At a base full of stashes that is
+// ~13 thousand items in boxes and in NPCs' rucks every frame (7 ms on Jupiter), and for such an
+// item UpdateCL does nothing in a single game: no physics shell, no matrix, no interpolation.
+// They still get it from the schedule, a render and a change of parent. Console kt_child_crow 0 -
+// the old way, for an A/B at the same place.
+int g_kt_child_crow = 1;
+
+bool kt_item_rests(CGameObject* self, const CInventoryItem* item)
+{
+	if (!g_kt_child_crow)
+		return false;
+	CObject* parent = self->H_Parent();
+	if (!parent || parent == Level().CurrentViewEntity())
+		return false;
+	if (!self->GetAttachments()->empty())
+		return false;
+	if (smart_cast<CInventoryBox*>(parent))
+		return true;
+	return smart_cast<CInventoryOwner*>(parent) && item->CurrPlace() == eItemPlaceRuck;
+}
 
 
 CInventoryItemObject::CInventoryItemObject()
@@ -85,6 +110,11 @@ void CInventoryItemObject::UpdateCL()
 {
 	CPhysicItem::UpdateCL();
 	CInventoryItem::UpdateCL();
+}
+
+BOOL CInventoryItemObject::CrowByDistance()
+{
+	return !kt_item_rests(this, this);
 }
 
 void CInventoryItemObject::OnEvent(NET_Packet& P, u16 type)
