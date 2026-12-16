@@ -453,6 +453,42 @@ void CObject::renderable_Render(IDSGraphManager* DM)
 	MakeMeCrow();
 }
 
+// kt (#880, Anomaly/GAMMA/Monolith): an item its owner lets go "just before destroy" (the server's reject of the
+// children of an object it switches offline or releases) went into the world's space at the owner's place and waited
+// there for its destroy. With kt_destroy_budget the destroy queue lets 16 objects go a frame, so the thousands of
+// things of a base's boxes lay in one heap for 10-15 s, visible to AI: every stalker that looked there traced each of
+// them against all the others (Feel::Vision::o_trace, q_ray over the heap) - the main thread's `wait` 30-1 200 ms a
+// frame (GAMMA copy 14.12 and 16.12, Jupiter, 19 300 -> 4 700 objects online). Such an item now stays out of the
+// space until it is destroyed; one the server still holds online (a transfer, a trade) goes in as before.
+// -kt_park_leaving 0 turns it off (A/B).
+static bool kt_park_leaving()
+{
+	static int on = -1;
+	if (on < 0)
+	{
+		on = 1;
+		if (LPCSTR k = strstr(Core.Params, "-kt_park_leaving "))
+			on = atoi(k + 17) ? 1 : 0;
+		Msg("* [kt destroy] things let go by an owner the server switched offline or released %s the world's space (#880)",
+		    on ? "stay out of" : "go into");
+	}
+	return on == 1;
+}
+
+static void kt_park_count()
+{
+	static u32 n = 0, total = 0, last_ms = 0;
+	++n;
+	++total;
+	const u32 now = Device.dwTimeGlobal;
+	if (now - last_ms >= 1000)
+	{
+		Msg("* [kt destroy] %u things kept out of the world's space while they wait for their destroy (%u in all, #880)", n, total);
+		n = 0;
+		last_ms = now;
+	}
+}
+
 CObject* CObject::H_SetParent(CObject* new_parent, bool just_before_destroy)
 {
 	if (new_parent == Parent) return new_parent;
@@ -465,7 +501,10 @@ CObject* CObject::H_SetParent(CObject* new_parent, bool just_before_destroy)
 	if (0 == old_parent) OnH_B_Chield(); // before attach
 	else OnH_B_Independent(just_before_destroy); // before detach
 	if (new_parent) spatial_unregister();
-	else spatial_register();
+	else if (!(just_before_destroy && kt_park_leaving() && kt_left_server()))
+		spatial_register();
+	else
+		kt_park_count(); // kt (#880): see kt_park_leaving
 	Parent = new_parent;
 	if (0 == old_parent) OnH_A_Chield(); // after attach
 	else OnH_A_Independent(); // after detach

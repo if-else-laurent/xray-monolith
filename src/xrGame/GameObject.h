@@ -224,6 +224,7 @@ public:
 	//virtual void			OnH_A_Independent	();
 	virtual void OnH_B_Chield();
 	virtual void OnH_B_Independent(bool just_before_destroy);
+	virtual bool kt_left_server(); // kt (#880), see CObject
 
 	virtual bool IsVisibleForZones() { return true; }
 	///////////////////////////////////////////////////////////////////////

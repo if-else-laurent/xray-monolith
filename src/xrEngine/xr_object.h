@@ -339,6 +339,10 @@ public:
 	virtual void OnH_B_Independent(bool just_before_destroy);
 	virtual void OnH_A_Chield(); // after
 	virtual void OnH_A_Independent();
+	// kt (#880, Anomaly/GAMMA/Monolith): true when the server has already let this object go - released, or switched
+	// offline with its owner. H_SetParent(nullptr, just_before_destroy) then leaves it out of the world's space: it
+	// only waits in the destroy queue, which under kt_destroy_budget lets 16 a frame go. The game decides (CGameObject).
+	virtual bool kt_left_server() { return false; }
 
 	virtual void On_SetEntity()
 	{

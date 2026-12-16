@@ -22,6 +22,7 @@
 #include "ai_debug.h"
 #include "../xrEngine/igame_level.h"
 #include "level.h"
+#include "xrServer.h" // kt (#880): kt_left_server
 #include "script_callback_ex.h"
 #include "../xrphysics/MathUtils.h"
 #include "game_cl_base_weapon_usage_statistic.h"
@@ -1153,6 +1154,20 @@ void CGameObject::OnH_B_Chield()
 {
 	inherited::OnH_B_Chield();
 	///PHSetPushOut();????
+}
+
+// kt (#880, Anomaly/GAMMA/Monolith): the server's reject of a child comes to the client after the server has done
+// with it (events are queued): released - no entity; switched offline with its owner - the entity is offline (its id
+// is reused for the offline object). A transfer or a trade keeps the entity online.
+bool CGameObject::kt_left_server()
+{
+	if (!OnServer() || !Level().Server || !Level().Server->game)
+		return false;
+	CSE_Abstract* e = Level().Server->game->get_entity_from_eid(ID());
+	if (!e)
+		return true;
+	CSE_ALifeObject* a = smart_cast<CSE_ALifeObject*>(e);
+	return a && !a->m_bOnline;
 }
 
 void CGameObject::OnH_B_Independent(bool just_before_destroy)
