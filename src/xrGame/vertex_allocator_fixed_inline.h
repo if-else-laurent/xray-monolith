@@ -9,10 +9,14 @@
 #pragma once
 
 #define TEMPLATE_SPECIALIZATION \
-	template<u32 reserved_vertex_count>\
+	template<u32 reserved_vertex_count, u32 kt_world_vertex_count>\
 	template<typename _vertex>
 
-#define CFixedVertexAllocator	CVertexAllocatorFixed<reserved_vertex_count>::CDataStorage<_vertex>
+#define CFixedVertexAllocator	CVertexAllocatorFixed<reserved_vertex_count, kt_world_vertex_count>::CDataStorage<_vertex>
+
+#ifndef AI_COMPILER
+ENGINE_API bool kt_chunk_keys(); // kt [world] #948: xrEngine, IGame_Level.cpp
+#endif
 
 TEMPLATE_SPECIALIZATION
 IC CFixedVertexAllocator::CDataStorage()
@@ -20,10 +24,16 @@ IC CFixedVertexAllocator::CDataStorage()
 	u32 memory_usage = 0;
 	u32 byte_count;
 
-	byte_count = (reserved_vertex_count) * sizeof(CGraphVertex);
+	// kt [world] #948: the world's count only under the world's keys
+#ifndef AI_COMPILER
+	const u32 count = (kt_world_vertex_count && kt_chunk_keys()) ? kt_world_vertex_count : reserved_vertex_count;
+#else
+	const u32 count = reserved_vertex_count;
+#endif
+	byte_count = count * sizeof(CGraphVertex);
 	//	m_vertices				= xr_alloc<CGraphVertex>(reserved_vertex_count);
 	//	ZeroMemory				(m_vertices,byte_count);
-	m_vertices.resize(reserved_vertex_count);
+	m_vertices.resize(count);
 	memory_usage += byte_count;
 }
 
@@ -48,7 +58,7 @@ IC u32 CFixedVertexAllocator::get_visited_node_count() const
 TEMPLATE_SPECIALIZATION
 IC typename CFixedVertexAllocator::CGraphVertex&CFixedVertexAllocator::create_vertex()
 {
-	VERIFY(m_vertex_count < reserved_vertex_count - 1);
+	VERIFY(m_vertex_count < m_vertices.size() - 1); // kt [world] #948: the count reserved, world or not
 	return (*(m_vertices.begin() + m_vertex_count++));
 }
 

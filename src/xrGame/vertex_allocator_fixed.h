@@ -8,7 +8,9 @@
 
 #pragma once
 
-template <u32 reserved_vertex_count>
+// kt [world] #948: kt_world_vertex_count, when not 0, is the count reserved instead under the world's keys only
+// (kt_chunk_keys); without them the allocator reserves reserved_vertex_count, as upstream's.
+template <u32 reserved_vertex_count, u32 kt_world_vertex_count = 0>
 struct CVertexAllocatorFixed
 {
 	template <typename _vertex>
