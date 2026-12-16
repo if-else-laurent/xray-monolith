@@ -527,6 +527,13 @@ void CModelPool::Prefetch_One(LPCSTR N, bool assert)
 // kt (Anomaly/GAMMA/Monolith, #772 step 4, #251): the textures of a loaded model, ahead of its object coming online.
 // A texture is read and made on the GPU at its first draw (CTexture::apply_load), on the main thread: a squad of
 // GAMMA's stalkers coming online drew tens of new textures in one frame. The base model's shaders are the instances'.
+// kt (#948): on the fresh Monolith a texture is never loaded inline during play - _CreateTexture and apply_load queue
+// CTexture::Load into textures_load_tasks (D3DX11CreateTextureFromMemory races the resource thread otherwise), and
+// Load's bLoaded/bLoading check is not atomic, so an inline Load here could run beside a queued one of the same
+// texture. One not loaded is queued the same way, holding a reference, as dxRenderDeviceRender does for the shader
+// bus; the budget now bounds the walk and the queueing on the main thread, the reading goes on in the workers.
+extern xr_task_group textures_load_tasks;
+
 static bool kt_visual_textures(dxRender_Visual* V, const CTimer& timer, float budget_ms, bool& any)
 {
 	if (!V)
@@ -550,7 +557,8 @@ static bool kt_visual_textures(dxRender_Visual* V, const CTimer& timer, float bu
 						continue;
 					if (any && timer.GetElapsed_sec() * 1000.f >= budget_ms)
 						return false;
-					T->Load();
+					ref_texture target = T;
+					textures_load_tasks.run([target]() { target->Load(); });
 					any = true;
 				}
 			}
