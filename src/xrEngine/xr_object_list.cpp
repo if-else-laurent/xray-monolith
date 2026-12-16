@@ -686,10 +686,7 @@ CObject* CObjectList::Create(LPCSTR name)
 	// Msg("CObjectList::Create [%x]%s", O, name);
 
     if (O)
-	{
 	    objects_sleeping.push_back(O);
-		++kt_parent_gen; // kt [perf] #979: a made object may come from the pool with a parent - gather again
-	}
 
 	return O;
 }
@@ -829,7 +826,7 @@ void CObjectList::register_object_to_destroy(CObject* object_to_destroy)
 	// kt [perf] #979: an object nobody holds has no children to look for - the walk below goes over every object
 	// of the level (5 000 on Jupiter), and a base leaving online destroys thousands of things in one frame:
 	// events 60-130 ms a frame (GAMMA copy 16.12, jup945)
-	if (!kt_may_have_children(object_to_destroy))
+	if (!may_hold_children(object_to_destroy))
 		return;
 
 	// kt (#383): the children are gathered first - letting one go (g_kt_orphan_child) moves objects between
@@ -855,13 +852,14 @@ void CObjectList::register_object_to_destroy(CObject* object_to_destroy)
 
 // kt [perf] #979 (Anomaly/GAMMA/Monolith): register_object_to_destroy looked for the children of every destroyed object
 // by walking all objects of the level - O(destroyed x objects) a frame. Most destroyed objects are things nobody holds:
-// the set of every object's parent, gathered from the same two lists only when a parent was set or an object made since
-// the last time (kt_parent_gen), answers that at once. A parent let go leaves its pointer in the set until the next
+// the set of every object's parent, gathered from the same two lists only when a parent was set since the last time
+// (kt_parent_gen; objects are made without a parent - IGame_ObjectPool::create is a new instance each time),
+// answers that at once. A parent let go leaves its pointer in the set until the next
 // gathering - the set only ever holds more than the parents, never less, so no child is missed (then the walk runs, as
 // upstream). -kt_destroy_scan 0 - the walk for every object, as upstream (A/B); -kt_debug - a line a second.
 u32 CObjectList::kt_parent_gen = 0;
 
-bool CObjectList::kt_may_have_children(const CObject* O)
+bool CObjectList::may_hold_children(const CObject* O)
 {
 	static int on = -1;
 	static bool tell = false;
