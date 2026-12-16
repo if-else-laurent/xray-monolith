@@ -26,8 +26,13 @@
 
 namespace luabind { namespace detail
 {
+	kt_pcall_enter_fn kt_pcall_enter = 0;
+	kt_pcall_leave_fn kt_pcall_leave = 0;
+
 	int pcall(lua_State *L, int nargs, int nresults)
 	{
+		kt_pcall_probe kt_probe = {0, 0, 0, 0, false};
+		if (kt_pcall_enter) kt_pcall_enter(L, nargs, kt_probe);
 		pcall_callback_fun e = get_pcall_callback();
 		int en = 0;
 		if ( e )
@@ -40,6 +45,7 @@ namespace luabind { namespace detail
 		int result = lua_pcall(L, nargs, nresults, en);
 		if ( en )
 			lua_remove(L, en);  // remove pcall_callback
+		if (kt_probe.entered && kt_pcall_leave) kt_pcall_leave(L, kt_probe);
 		return result;
 	}
 

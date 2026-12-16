@@ -30,4 +30,19 @@ namespace luabind { namespace detail
 {
 	LUABIND_API int pcall(lua_State *L, int nargs, int nresults);
 	LUABIND_API int resume_impl(lua_State *L, int nargs, int nresults);
+
+	// kt (#942): the engine's count of its calls into Lua - set by the game (CScriptEngine), called around every pcall
+	// with the function still on the stack under its nargs arguments
+	struct kt_pcall_probe
+	{
+		unsigned long long start;
+		const void* key;
+		int line;
+		void* slot;
+		bool entered;
+	};
+	typedef void (*kt_pcall_enter_fn)(lua_State* L, int nargs, kt_pcall_probe& p);
+	typedef void (*kt_pcall_leave_fn)(lua_State* L, kt_pcall_probe& p);
+	extern kt_pcall_enter_fn kt_pcall_enter;
+	extern kt_pcall_leave_fn kt_pcall_leave;
 }}
