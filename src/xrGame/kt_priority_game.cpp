@@ -403,7 +403,7 @@ void report()
 		textures = s_ahead_textures_done;
 		s_ahead_models = s_ahead_textures_done = 0;
 	}
-	Msg("[kt prio] 60 s, the time to appear:%s models ahead %u, their textures %u", line[0] ? line : " nothing came", models,
+	Msg("[kt prio] 60 s, the time to appear:%s models ahead %u, their textures queued %u", line[0] ? line : " nothing came", models,
 	    textures);
 }
 
