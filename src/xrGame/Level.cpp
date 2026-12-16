@@ -1480,6 +1480,7 @@ extern std::atomic<u32> g_prof_binder_updates;
 void CLevel::OnFrame()
 {
 	PROF_EVENT("CLevel::OnFrame()", PROF_CAT(GameLogic));
+    slPCLSetMarker(sl::PCLMarker::eSimulationStart, *Device.PCL_currentFrame);
 
 	{
 		KtZoneScope kt_zone(KtFrameCost::z_l_wallmarks); // kt (#942): the parts of logic
@@ -1744,6 +1745,8 @@ void CLevel::OnFrame()
 
 	for (auto& glow : g_pGamePersistent->ScriptGlows)
 		glow->Update();
+
+    slPCLSetMarker(sl::PCLMarker::eSimulationEnd, *Device.PCL_currentFrame);
 }
 
 int psLUA_GCSTEP = 300;

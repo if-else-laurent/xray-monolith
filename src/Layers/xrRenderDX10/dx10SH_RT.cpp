@@ -114,6 +114,12 @@ void CRT::create(LPCSTR Name, u32 w, u32 h, D3DFORMAT f, u32 SampleCount, bool m
 	ZeroMemory(&desc, sizeof(desc));
 	desc.Width = dwWidth;
 	desc.Height = dwHeight;
+	// SSS 24 asks for a mip chain with SampleCount -1
+	if (SampleCount == u32(-1))
+	{
+		SampleCount = 1;
+		mips = true;
+	}
 	desc.MipLevels = mips && !bUseAsDepth && SampleCount == 1 ? 0 : 1;
 	desc.ArraySize = 1;
 	desc.Format = dx10FMT;
