@@ -16,6 +16,9 @@
 #include "spawn_overlays.h"
 #include "patrol_path_storage.h"
 #include "graph_engine.h" // [world] the engine of a graph the claim grew
+#include "alife_simulator.h" // [world] the actor's vertex names the save
+#include "alife_graph_registry.h"
+#include "xrServer_Objects_ALife_Monsters.h"
 #include "../xrEngine/kt_priority.h" // [world] kt_prio::active
 
 #pragma warning(push)
@@ -53,7 +56,15 @@ void CALifeSpawnRegistry::save(IWriter& memory_stream)
 	// current level id and name, so the save-slot UI needs no game graph (level packs renumber vertices)
 	if (ai().get_level_graph())
 	{
-		const GameGraph::_LEVEL_ID level_id = ai().level_graph().level_id();
+		GameGraph::_LEVEL_ID level_id = ai().level_graph().level_id();
+		// [world] the base's AI map stands for the whole world; the slot is named after the level
+		// the actor's vertex is on by the file (the place the save was made), as on seamless-world
+		if (ai().game_graph().kt_placed() && ai().get_alife() && ai().alife().graph().actor())
+		{
+			const GameGraph::_GRAPH_ID actor_vertex = ai().alife().graph().actor()->m_tGraphID;
+			if (ai().game_graph().valid_vertex_id(actor_vertex))
+				level_id = ai().game_graph().kt_level(actor_vertex);
+		}
 		memory_stream.w_u8(level_id);
 		memory_stream.w_stringZ(ai().game_graph().header().level(level_id).name());
 	}
