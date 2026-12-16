@@ -130,14 +130,138 @@ struct ENGINE_API KtFrameCost
 		ZeroMemory(sched_class_n, sizeof(sched_class_n));
 		shader_worst_ms = texture_worst_ms = model_worst_ms = frame_worst_ms = ui_worst_ms = 0.f;
 		shader_worst[0] = texture_worst[0] = model_worst[0] = frame_worst[0] = ui_worst[0] = 0;
+		zones_reset();
 	}
-	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), shader_n(0), shader_us(0), perf_s(60.f), journal(false) { note[0] = 0; sched_step_thread = sched_rt_thread = 0; reset(); }
+	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), shader_n(0), shader_us(0), perf_s(60.f), journal(false), zones(true), zones_frame(false) { note[0] = 0; sched_step_thread = sched_rt_thread = 0; reset(); }
 	float perf_s; // -kt_perf_log <s>: the [kt perf] line of all frames every so many seconds, 0 off
 	bool journal; // the journal of every frame (#685); kt [perf] #925: off unless -kt_debug or -kt_frame_journal 1
 	// the stages are counted for the long-frame lines and for the journal: either keeps them on
 	bool counting() const { return log_ms > 0.f || journal; }
+
+	// kt (#942): all of `logic` (FrameMove on the main thread) by its parts, so that what is left without a name -
+	// `other` = logic - the sum of the leaves - is under a millisecond. Leaves: the pureFrame consumers of seqFrame by
+	// group (physics is CPHWorld, particles CParticleManager, sound the sound processor, ui the UI game, render the
+	// renderer's OnFrame), CLevel::OnFrame by its parts (z_l_*, with the stage stream) and
+	// CGamePersistent::OnFrame by its parts (z_p_*; the stage stream is one of CLevel's). z_level / z_persistent are those two consumers whole: their rest is
+	// a part of `other`. Counted on the main thread in CPU::QPC ticks; -kt_logic_zones 0 turns it all off (then the
+	// seqFrame loop is the old one).
+	enum Zone
+	{
+		z_physics, z_particles, z_sound, z_ui, z_render, z_input, z_app, z_seq_misc, // seqFrame consumers by group
+		z_level, z_persistent, // the two consumers broken down below, whole
+		z_l_wallmarks, z_l_bullets, z_l_net, z_l_events, z_l_spawn, z_l_map, z_l_scripts, z_l_sounds, z_l_attach,
+		z_l_objects, z_l_hud, z_l_world, z_l_lua_gc,
+		z_p_env, z_p_sched, z_p_weather, z_p_dof,
+		z_count
+	};
+	bool zones; // -kt_logic_zones 0: off
+	// set by the main thread at the start of each frame: zones, -kt_frame_log on (the world keys) and a level, not a
+	// loading frame - the frames the [kt logic] lines tell; the plain game without the world keys pays nothing
+	bool zones_frame;
+	u64 zone_t[z_count]; // this frame, main thread
+	u64 seq_t; // all seqFrame consumers, this frame
+	u32 objects_updated; // UpdateCL calls this frame
+	u64 lua_t; // C++ -> Lua calls from the main thread (outermost only; a cross-cut, inside the leaves)
+	u32 lua_calls;
+	u32 probes; // the counter's own timed spots this frame (its price is about 2 QPC a probe)
+	bool zones_on() const { return zones_frame && on_main(); }
+	void zones_reset()
+	{
+		ZeroMemory(zone_t, sizeof(zone_t));
+		seq_t = lua_t = 0;
+		objects_updated = lua_calls = probes = 0;
+	}
 };
 extern ENGINE_API KtFrameCost g_kt_frame;
+
+// kt (#942): names with their time and calls, summed over the minute of the [kt perf] line, for its top 10: the
+// seqFrame consumers by class, UpdateCL by class (calls / frames = objects a frame), the main thread's calls into Lua
+// by function (file:line it is defined at). Keyed by a static pointer (a typeid name, a Lua chunk's source) and a line;
+// open addressing, a full table puts the rest into `rest`. Main thread only.
+struct ENGINE_API KtTally
+{
+	enum { slots = 128 };
+	struct Slot
+	{
+		const void* key;
+		int line;
+		u64 t;
+		u32 n;
+		char name[80];
+	};
+	Slot s[slots];
+	u32 used;
+	u64 rest_t;
+	u32 rest_n;
+	KtTally() { clear(); }
+	void clear()
+	{
+		ZeroMemory(s, sizeof(s));
+		used = 0;
+		rest_t = 0;
+		rest_n = 0;
+	}
+	// the slot of the key, made with an empty name when new (the caller names it), null when full
+	Slot* find(const void* key, int line)
+	{
+		u32 h = u32((size_t(key) >> 3) * 2654435761u) ^ u32(line * 40503);
+		for (u32 i = 0; i < 16; i++)
+		{
+			Slot& x = s[(h + i) % slots];
+			if (x.key == key && x.line == line) return &x;
+			if (!x.key)
+			{
+				if (used >= slots * 3 / 4) return nullptr;
+				used++;
+				x.key = key;
+				x.line = line;
+				x.name[0] = 0;
+				return &x;
+			}
+		}
+		return nullptr;
+	}
+	void add(const void* key, int line, LPCSTR name, u64 t)
+	{
+		Slot* x = find(key, line);
+		if (!x)
+		{
+			rest_t += t;
+			rest_n++;
+			return;
+		}
+		if (!x->name[0] && name)
+		{
+			if (!strncmp(name, "class ", 6)) name += 6;
+			strncpy_s(x->name, sizeof(x->name), name, _TRUNCATE);
+		}
+		x->t += t;
+		x->n++;
+	}
+	// "name ms/frame xN/frame; ..." of the dearest `top`, into out
+	void top(char* out, size_t size, u32 top_n, u32 frames) const;
+};
+extern ENGINE_API KtTally g_kt_tally_frame, g_kt_tally_objects, g_kt_tally_lua;
+
+// kt (#942): a part of `logic` (KtFrameCost::Zone), main thread only
+struct KtZoneScope
+{
+	u64* slot;
+	u64 start;
+	KtZoneScope(KtFrameCost::Zone z) : slot(g_kt_frame.zones_on() ? &g_kt_frame.zone_t[z] : nullptr)
+	{
+		if (slot)
+		{
+			g_kt_frame.probes++;
+			start = CPU::QPC();
+		}
+	}
+	~KtZoneScope()
+	{
+		if (slot) *slot += CPU::QPC() - start;
+	}
+};
+
 
 // kt (#685): the frame journal - a line for every frame of a level into logs\kt_frames_<date>_<time>.csv, written by
 // its own thread. Called on the main thread once a frame with the frame's start-to-start time, before g_kt_frame.reset().

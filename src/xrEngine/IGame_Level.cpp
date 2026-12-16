@@ -1034,8 +1034,14 @@ void IGame_Level::OnFrame()
 
 	// Update all objects
 	VERIFY(bReady);
-	Objects.Update(false);
-	g_hud->OnFrame();
+	{
+		KtZoneScope kt_zone(KtFrameCost::z_l_objects); // kt (#942)
+		Objects.Update(false);
+	}
+	{
+		KtZoneScope kt_zone(KtFrameCost::z_l_hud);
+		g_hud->OnFrame();
+	}
 
 	// Ambience
 	if (Sounds_Random.size() && (Device.dwTimeGlobal > Sounds_Random_dwNextTime))

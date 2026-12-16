@@ -8,6 +8,46 @@
 
 // kt (#905): the frame journal and the long-frame counters, moved out of IGame_Level.cpp (the world's file) unchanged.
 ENGINE_API KtFrameCost g_kt_frame;
+ENGINE_API KtTally g_kt_tally_frame, g_kt_tally_objects, g_kt_tally_lua; // kt (#942)
+
+void KtTally::top(char* out, size_t size, u32 top_n, u32 frames) const
+{
+	out[0] = 0;
+	const Slot* best[16];
+	u32 n = 0;
+	if (top_n > 16) top_n = 16;
+	for (u32 i = 0; i < slots; i++)
+	{
+		const Slot* x = &s[i];
+		if (!x->key || !x->n) continue;
+		u32 at;
+		if (n < top_n)
+			at = n++;
+		else if (!top_n || x->t <= best[top_n - 1]->t)
+			continue;
+		else
+			at = top_n - 1;
+		while (at > 0 && best[at - 1]->t < x->t)
+		{
+			best[at] = best[at - 1];
+			at--;
+		}
+		best[at] = x;
+	}
+	const double ms = 1000.0 / double(CPU::qpc_freq) / double(frames ? frames : 1);
+	const double per = 1.0 / double(frames ? frames : 1);
+	size_t used = 0;
+	for (u32 i = 0; i < n && used + 1 < size; i++)
+	{
+		const int w = _snprintf_s(out + used, size - used, _TRUNCATE, "%s%s %.2f x%.1f", i ? ", " : "", best[i]->name[0] ? best[i]->name : "?",
+		                          double(best[i]->t) * ms, double(best[i]->n) * per);
+		if (w < 0) break;
+		used += size_t(w);
+	}
+	if (rest_n && used + 1 < size)
+		_snprintf_s(out + used, size - used, _TRUNCATE, "%sthe rest %.2f x%.1f", used ? ", " : "", double(rest_t) * ms, double(rest_n) * per);
+}
+
 
 // kt (#685): the frame journal. The player sees 70-80 fps on the counter and still feels the game stutter: an average
 // hides single long frames and uneven ones. So every frame of a level is a line: its start-to-start time, the time
@@ -328,4 +368,11 @@ ENGINE_API void kt_frame_keys()
 	if (g_kt_frame.log_ms > 0.f) Msg("* [kt frame] frames longer than %.0f ms are told to the log by stages", g_kt_frame.log_ms);
 	if (g_kt_frame.log_ms > 0.f && g_kt_frame.perf_s > 0.f) Msg("* [kt perf] all frames are summed and told every %.0f s", g_kt_frame.perf_s);
 	if (g_kt_frame.journal) Msg("* [kt journal] on (-kt_debug or -kt_frame_journal 1)");
+	if (LPCSTR k = strstr(params, "-kt_logic_zones "))
+	{
+		int on = 1;
+		sscanf(k + 16, "%d", &on);
+		g_kt_frame.zones = on != 0;
+	}
+	if (g_kt_frame.log_ms > 0.f && g_kt_frame.zones) Msg("* [kt logic] logic is told by its parts in the [kt frame] lines, and with the top 10 in [kt logic] lines next to [kt perf] (-kt_logic_zones 0: off, #942)");
 }

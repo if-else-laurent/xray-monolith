@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <set>
 #include <luabind/class_info.hpp>
+#include <luabind/detail/pcall.hpp> // kt (#942)
 
 #ifdef USE_DEBUGGER
 #	ifndef USE_LUA_STUDIO
@@ -39,6 +40,60 @@ extern Flags32 psAI_Flags;
 #	endif //-DEBUG
 #endif //!XRSE_FACTORY_EXPORTS
 #include "lua.hpp"
+
+// kt (#942): the time of the main thread's outermost calls into Lua, by the function called (file:line it is defined
+// at); nested calls (Lua -> engine -> Lua) are inside their caller. Only while the [kt logic] count is on.
+static u32 kt_lua_depth = 0;
+static void kt_lua_enter(lua_State* L, int nargs, ::luabind::detail::kt_pcall_probe& p)
+{
+	if (!g_kt_frame.zones_on()) return;
+	p.entered = true;
+	if (kt_lua_depth++) return;
+	// keyed by the function object itself; file:line it is defined at is read once, for a new slot (engine-contract)
+	p.key = lua_topointer(L, -(nargs + 1)); // reads only
+	KtTally::Slot* x = g_kt_tally_lua.find(p.key, 0);
+	if (x && !x->name[0])
+	{
+		// LuaJIT's getinfo('>') leaves a value that is not a function on the stack and answers 0: the copy stayed and
+		// lua_pcall called the first argument - "attempt to call a string value", FATAL in the user's copy (15.12 23:42).
+		// Only a function is asked, and the stack is put back to its height whatever getinfo did.
+		const int top = lua_gettop(L);
+		const int fn = top - nargs;
+		if (fn >= 1 && lua_type(L, fn) == LUA_TFUNCTION)
+		{
+			lua_Debug ar;
+			lua_pushvalue(L, fn);
+			if (lua_getinfo(L, ">S", &ar))
+				xr_sprintf(x->name, "%s:%d", ar.short_src, ar.linedefined);
+			else
+				xr_strcpy(x->name, "?");
+		}
+		else
+			xr_sprintf(x->name, "(%s)", fn >= 1 ? lua_typename(L, lua_type(L, fn)) : "none");
+		lua_settop(L, top);
+	}
+	p.slot = x;
+	p.start = CPU::QPC();
+}
+static void kt_lua_leave(lua_State* L, ::luabind::detail::kt_pcall_probe& p)
+{
+	kt_lua_depth--;
+	if (!p.start) return;
+	const u64 t = CPU::QPC() - p.start;
+	g_kt_frame.lua_t += t;
+	g_kt_frame.lua_calls++;
+	g_kt_frame.probes++;
+	if (KtTally::Slot* x = static_cast<KtTally::Slot*>(p.slot))
+	{
+		x->t += t;
+		x->n++;
+	}
+	else
+	{
+		g_kt_tally_lua.rest_t += t;
+		g_kt_tally_lua.rest_n++;
+	}
+}
 
 #ifdef USE_LUAJIT_ONE
 void jit_command(lua_State*, LPCSTR);
@@ -334,6 +389,9 @@ void CScriptEngine::setup_callbacks()
 
 		::luabind::set_pcall_callback(CScriptEngine::lua_pcall_failed);
 	}
+	// kt (#942): the main thread's calls into Lua by function, for the [kt logic] lines
+	::luabind::detail::kt_pcall_enter = kt_lua_enter;
+	::luabind::detail::kt_pcall_leave = kt_lua_leave;
 
 #if !XRAY_EXCEPTIONS
 	::luabind::set_cast_failed_callback(lua_cast_failed);
@@ -382,6 +440,7 @@ void CScriptEngine::setup_auto_load()
 extern void export_classes(lua_State* L);
 extern xr_unordered_map<xr_string, xr_set<xr_string>> unlocalizers;
 extern bool unlocalizerPassed;
+
 
 void CScriptEngine::init()
 {
