@@ -19,6 +19,7 @@
 #include "alife_simulator.h" // [world] the actor's vertex names the save
 #include "alife_graph_registry.h"
 #include "xrServer_Objects_ALife_Monsters.h"
+#include "game_level_cross_table.h"
 #include "../xrEngine/kt_priority.h" // [world] kt_prio::active
 
 #pragma warning(push)
@@ -58,12 +59,26 @@ void CALifeSpawnRegistry::save(IWriter& memory_stream)
 	{
 		GameGraph::_LEVEL_ID level_id = ai().level_graph().level_id();
 		// [world] the base's AI map stands for the whole world; the slot is named after the level
-		// the actor's vertex is on by the file (the place the save was made), as on seamless-world
-		if (ai().game_graph().kt_placed() && ai().get_alife() && ai().alife().graph().actor())
+		// the actor's vertex is on by the file (the place the save was made), as on seamless-world.
+		// An online actor keeps the vertex it went online with until the switch manager's round or
+		// kt_move_objects (after this chunk) brings it up, so it is taken here from the place, by the
+		// same rule, unless the vertex is of a level out of the world (a fast travel, #391)
+		const CSE_ALifeCreatureActor* actor = ai().get_alife() ? ai().alife().graph().actor() : nullptr;
+		const CGameGraph& game_graph = ai().game_graph();
+		if (game_graph.kt_placed() && actor)
 		{
-			const GameGraph::_GRAPH_ID actor_vertex = ai().alife().graph().actor()->m_tGraphID;
-			if (ai().game_graph().valid_vertex_id(actor_vertex))
-				level_id = ai().game_graph().kt_level(actor_vertex);
+			GameGraph::_GRAPH_ID actor_vertex = actor->m_tGraphID;
+			const CLevelGraph& level_graph = ai().level_graph();
+			if (actor->m_bOnline &&
+				(!game_graph.valid_vertex_id(actor_vertex) || game_graph.kt_in_world(game_graph.vertex(actor_vertex)->level_id())) &&
+				level_graph.valid_vertex_position(actor->o_Position))
+			{
+				const u32 node = level_graph.vertex_id(actor->o_Position);
+				if (level_graph.valid_vertex_id(node))
+					actor_vertex = ai().cross_table().vertex(node).game_vertex_id();
+			}
+			if (game_graph.valid_vertex_id(actor_vertex))
+				level_id = game_graph.kt_level(actor_vertex);
 		}
 		memory_stream.w_u8(level_id);
 		memory_stream.w_stringZ(ai().game_graph().header().level(level_id).name());
