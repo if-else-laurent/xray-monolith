@@ -119,6 +119,16 @@ public:
 
 public:
 	void register_object_to_destroy(CObject* object_to_destroy);
+	// kt [perf] #979: bumped whenever an object gets a parent or a new object is made - the set of parents below
+	// is then gathered again
+	static u32 kt_parent_gen;
+
+private:
+	xr_vector<const CObject*> kt_parents; // kt [perf] #979: every parent of an object in the two lists, sorted
+	u32 kt_parents_gen = u32(-1);
+	bool kt_may_have_children(const CObject* O);
+
+public:
 #ifdef DEBUG
     bool registered_object_to_destroy(const CObject* object_to_destroy) const;
 #endif // #ifdef DEBUG

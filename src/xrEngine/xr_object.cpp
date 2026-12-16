@@ -512,6 +512,8 @@ CObject* CObject::H_SetParent(CObject* new_parent, bool just_before_destroy)
 	else
 		park_count();
 	Parent = new_parent;
+	if (new_parent)
+		++CObjectList::kt_parent_gen; // kt [perf] #979: a new parent - its set is gathered again
 	if (0 == old_parent) OnH_A_Chield(); // after attach
 	else OnH_A_Independent(); // after detach
 	// if (Parent) Parent->H_ChildAdd (this);

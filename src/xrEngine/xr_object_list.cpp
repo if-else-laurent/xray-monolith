@@ -686,7 +686,10 @@ CObject* CObjectList::Create(LPCSTR name)
 	// Msg("CObjectList::Create [%x]%s", O, name);
 
     if (O)
+	{
 	    objects_sleeping.push_back(O);
+		++kt_parent_gen; // kt [perf] #979: a made object may come from the pool with a parent - gather again
+	}
 
 	return O;
 }
@@ -823,6 +826,12 @@ void CObjectList::register_object_to_destroy(CObject* object_to_destroy)
     else
 	    destroy_queue.push_back(object_to_destroy);
 
+	// kt [perf] #979: an object nobody holds has no children to look for - the walk below goes over every object
+	// of the level (5 000 on Jupiter), and a base leaving online destroys thousands of things in one frame:
+	// events 60-130 ms a frame (GAMMA copy 16.12, jup945)
+	if (!kt_may_have_children(object_to_destroy))
+		return;
+
 	// kt (#383): the children are gathered first - letting one go (g_kt_orphan_child) moves objects between
 	// objects_active and objects_sleeping, which the loops of the game walked here
 	Objects kt_children;
@@ -842,6 +851,75 @@ void CObjectList::register_object_to_destroy(CObject* object_to_destroy)
 			g_kt_orphan_child(object_to_destroy, O);
 		O->setDestroy(TRUE);
 	}
+}
+
+// kt [perf] #979 (Anomaly/GAMMA/Monolith): register_object_to_destroy looked for the children of every destroyed object
+// by walking all objects of the level - O(destroyed x objects) a frame. Most destroyed objects are things nobody holds:
+// the set of every object's parent, gathered from the same two lists only when a parent was set or an object made since
+// the last time (kt_parent_gen), answers that at once. A parent let go leaves its pointer in the set until the next
+// gathering - the set only ever holds more than the parents, never less, so no child is missed (then the walk runs, as
+// upstream). -kt_destroy_scan 0 - the walk for every object, as upstream (A/B); -kt_debug - a line a second.
+u32 CObjectList::kt_parent_gen = 0;
+
+bool CObjectList::kt_may_have_children(const CObject* O)
+{
+	static int on = -1;
+	static bool tell = false;
+	if (on < 0)
+	{
+		on = 1;
+		if (LPCSTR k = strstr(Core.Params, "-kt_destroy_scan "))
+			on = atoi(k + 17) ? 1 : 0;
+		tell = kt::param("-kt_debug");
+		if (tell || !on)
+			Msg("* [kt destroy] the children of a destroyed object are looked for %s (#979)",
+			    on ? "only if it holds any" : "over all objects, as upstream");
+	}
+	if (!on)
+		return true;
+	if (kt_parents_gen != kt_parent_gen)
+	{
+		kt_parents.clear();
+		for (const CObject* C : objects_active)
+			if (C->H_Parent())
+				kt_parents.push_back(C->H_Parent());
+		for (const CObject* C : objects_sleeping)
+			if (C->H_Parent())
+				kt_parents.push_back(C->H_Parent());
+		std::sort(kt_parents.begin(), kt_parents.end());
+		kt_parents.erase(std::unique(kt_parents.begin(), kt_parents.end()), kt_parents.end());
+		kt_parents_gen = kt_parent_gen;
+		static u32 gathered = 0;
+		++gathered;
+		if (tell)
+		{
+			static u32 n = 0, last_ms = 0;
+			++n;
+			const u32 now = Device.dwTimeGlobal;
+			if (now - last_ms >= 1000)
+			{
+				Msg("* [kt destroy] the set of parents gathered %u times in a second (%u in all, %u parents now, #979)",
+				    n, gathered, (u32)kt_parents.size());
+				n = 0;
+				last_ms = now;
+			}
+		}
+	}
+	const bool held = std::binary_search(kt_parents.begin(), kt_parents.end(), O);
+	if (tell)
+	{
+		static u32 n = 0, walked = 0, last_ms = 0;
+		++n;
+		walked += held ? 1 : 0;
+		const u32 now = Device.dwTimeGlobal;
+		if (now - last_ms >= 1000)
+		{
+			Msg("* [kt destroy] %u objects destroyed in a second, all objects walked for %u of them (#979)", n, walked);
+			n = walked = 0;
+			last_ms = now;
+		}
+	}
+	return held;
 }
 
 #ifdef DEBUG
