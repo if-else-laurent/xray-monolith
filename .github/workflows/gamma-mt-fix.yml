@@ -1,6 +1,8 @@
 # #899: builds pure upstream Monolith MT (all-in-one-vs2022-wpo-mt = dev-mt), DX11 only, to compare with ours.
 # Upstream moved to VS2026 on 2026-11-22 (21bedd3e0): engine-vs2026.sln on windows-2025-vs2026.
 # Based on the build_mt job of msbuild.yml.
+# #988: SSS 24 links sl.interposer.lib, which upstream never committed (.gitignore drops every x64/ folder):
+# it is made from the interposer's own exports.def; the Streamline DLLs the exe needs at start ship with the exe.
 
 name: GAMMA MT fix build
 
@@ -44,6 +46,16 @@ jobs:
         vs-version: '[18.0, 19.0)'
         msbuild-architecture: "x64"
 
+    - name: Streamline import library (#988)
+      shell: pwsh
+      run: |
+        $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -prerelease -products * -property installationPath
+        $lib = Get-ChildItem "$vs\VC\Tools\MSVC" -Recurse -Filter lib.exe | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+        $sl = "src/3rd party/streamline-sdk-v2.11.1"
+        New-Item -ItemType Directory -Force "$sl/lib/x64" | Out-Null
+        & $lib.FullName /nologo /def:"$sl/source/core/sl.interposer/exports.def" /name:sl.interposer.dll /machine:x64 /out:"$sl/lib/x64/sl.interposer.lib"
+        if (!(Test-Path "$sl/lib/x64/sl.interposer.lib")) { throw "no sl.interposer.lib" }
+
     - name: Build ${{matrix.buildconf}}
       working-directory: ${{env.GITHUB_WORKSPACE}}
       run: msbuild /m /p:Configuration=${{matrix.buildconf}} ${{env.SOLUTION_FILE_PATH}}
@@ -52,7 +64,9 @@ jobs:
       uses: actions/upload-artifact@v4.6.0
       with:
         name: ${{matrix.buildconf}}_mt_exe
-        path: ./_build/_game/bin_dbg/*.exe
+        path: |
+          ./_build/_game/bin_dbg/*.exe
+          ./src/lib/*.dll
         if-no-files-found: "error"
         retention-days: 7
 
