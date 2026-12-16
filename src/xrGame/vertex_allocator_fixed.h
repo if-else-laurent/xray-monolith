@@ -23,7 +23,6 @@ struct CVertexAllocatorFixed
 
 	protected:
 		u32 m_vertex_count;
-		u32 m_kt_reserved; // kt [world] #948: reserved_vertex_count, or kt_world_vertex_count under the world's keys
 		VERTICES m_vertices;
 
 	public:
