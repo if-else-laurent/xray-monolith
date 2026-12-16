@@ -2675,6 +2675,23 @@ public:
 // seamless world experiment (kt): bit 1 - nobody sees, hears or remembers the actor
 Flags32 g_kt_ai = {0};
 
+// kt [world] #948: kt_ai_ignore_actor is the world's test aid, so it is switched on only with the world's keys (the
+// world lock); without them the flag stays off and the memory managers behave as upstream's.
+class CCC_KtWorldMask : public CCC_Mask
+{
+public:
+	CCC_KtWorldMask(LPCSTR N, Flags32* V, u32 M) : CCC_Mask(N, V, M) {}
+	virtual void Execute(LPCSTR args)
+	{
+		if ((EQ(args, "on") || EQ(args, "1")) && !kt_chunk_keys())
+		{
+			Msg("! %s works only with the world's keys (-kt_world or -kt_chunk...)", cName);
+			return;
+		}
+		CCC_Mask::Execute(args);
+	}
+};
+
 void CCC_RegisterCommands()
 {
 	//Not needed for a singleplayer-only mod
@@ -2893,7 +2910,7 @@ void CCC_RegisterCommands()
 	// it and not to be hunted through it; the seams' script switches it by its test aids. The
 	// game's own flag (aiIgnoreActor) lives only in the developers' builds, under the name
 	// ai_ignore_actor; ours has its own name so that a release build does not answer to that one.
-	CMD3(CCC_Mask, "kt_ai_ignore_actor", &g_kt_ai, 1);
+	CMD3(CCC_KtWorldMask, "kt_ai_ignore_actor", &g_kt_ai, 1);
 
 	// Physics
 	CMD1(CCC_PHFps, "ph_frequency");
