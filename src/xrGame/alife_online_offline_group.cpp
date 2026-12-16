@@ -21,6 +21,7 @@
 #include "level_graph.h"
 #include "alife_monster_movement_manager.h"
 #include "alife_monster_detail_path_manager.h"
+#include "script_engine.h" // kt (#937): the Lua stack of a second switch_offline of the squad
 
 #pragma warning(push)
 #pragma warning(disable:4995)
@@ -449,7 +450,17 @@ void CSE_ALifeOnlineOfflineGroup::switch_online()
 
 void CSE_ALifeOnlineOfflineGroup::switch_offline()
 {
-	R_ASSERT(m_bOnline);
+	// kt (#937, Anomaly/GAMMA/Monolith): the same guard as CSE_ALifeDynamicObject::switch_offline (#332).
+	// A script that takes a squad offline twice (safe_release_manager and the like) would close the game on
+	// R_ASSERT(m_bOnline); a second pass would also add the squad to the schedule and the graph twice.
+	// Told of with the Lua stack, left as it is.
+	if (!m_bOnline)
+	{
+		Msg("! [kt] switch_offline of a squad already offline: [%s] id %u, section [%s], members %u (#937)",
+		    name_replace(), u32(ID), s_name.c_str(), u32(m_members.size()));
+		ai().script_engine().print_stack();
+		return;
+	}
 	m_bOnline = false;
 
 	// seamless world experiment (kt): the squad walks offline by its own brain, which was never told
