@@ -345,7 +345,17 @@ dxRender_Visual* CModelPool::Create(const char* name, IReader* data, bool assert
 	xrCriticalSectionGuard pool_guard(&PoolLock);
 	dxRender_Visual* Base = Instance_Find(low_name);
 	if (!Base)
-		return nullptr;
+	{
+		// another thread's Delete(V, TRUE) let the base go between registration and here: read the file
+		// again under PoolLock this time, so it can not go once more (a reader given by the caller is used up)
+		if (data)
+			return nullptr;
+		t_allow_children_duplicate = FALSE;
+		Base = Instance_Load(low_name, TRUE, assert);
+		t_allow_children_duplicate = children_duplicate;
+		if (!Base)
+			return nullptr;
+	}
 	dxRender_Visual* Model = Instance_Duplicate(Base);
 	Registry.insert(mk_pair(Model, low_name));
 	return Model;
@@ -512,7 +522,7 @@ void CModelPool::Discard(dxRender_Visual* & V, BOOL b_complete)
 					if (I->refs > 0)
 						I->refs--;
 					if (0 == I->refs)
-						I->kt_zero_since = Device.dwTimeContinual; // kt (#467): kept for reuse, swept when idle
+						I->kt_zero_since = Device.dwTimeContinual ? Device.dwTimeContinual : 1; // kt (#467): kept for reuse, swept when idle; 0 means in use
 					break;
 				}
 			}
