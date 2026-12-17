@@ -743,27 +743,26 @@ int luabind::detail::class_rep::function_dispatcher(lua_State* L)
         }
         catch (...)
         {
-            auto cb = get_error_callback_not_crash();
-            if (cb)
-            {
-                cb(L);
-            }
             success = false;
         }
 
         if (!success)
         {
-            // Execute it any way to not crash in game
-            const overload_rep& o = rep->overloads()[match_index];
-
-            if (force_static_call && !o.has_static())
+            // kt [perf] #135 (Anomaly/GAMMA/Monolith): the method threw. It used to be called a second time
+            // here ("execute it any way to not crash in game"): a method with an effect did it twice, and an
+            // error that repeats came back on the second call outside any try - an access violation, which
+            // LuaJIT does not turn into a Lua error, took the game down. Now the error is reported once
+            // (log, _G.COnLuaBindFatalError - the same window as before) and the call raises a Lua error, as
+            // the second throw used to: a pcall around it still gets false and a message, nothing is called
+            // twice. The callback runs outside the catch block: it calls into Lua, which may raise its own error.
+            auto cb = get_error_callback_not_crash();
+            if (cb)
             {
-                lua_pushstring(L, "pure virtual function called");
+                cb(L);
             }
-            else
-            {
-                return o.call(L, force_static_call != 0);
-            }
+            lua_pushfstring(L, "%s:%s() threw an exception", rep->crep->name(), rep->name);
+            lua_error(L);
+            return 0; // never reached
         }
         
 #endif
