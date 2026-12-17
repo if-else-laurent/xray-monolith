@@ -682,3 +682,8 @@ public:
 };
 
 extern ENGINE_API CLoadScreenRenderer load_screen_renderer;
+
+// kt [perf] (#539, Anomaly/GAMMA/Monolith): true on the thread that runs XRay::Engine::CalculateBonesThread while
+// it runs. The game thread runs Lua on the same lua_State then, so a blend callback that calls Lua (ScriptCallBack of
+// a script-controlled monster) defers its script part to the main thread instead of calling it here
+ENGINE_API bool on_bones_task();

@@ -73,8 +73,21 @@ struct SpatialSnapshot
 
     SpatialSnapshot(ISpatialShared _ptr, IKinematics* _pKin, float _distSq) : ptr(_ptr), pKin(_pKin), distSq(_distSq) {};
 };
+// kt [perf] (#539): see on_bones_task in device.h
+namespace
+{
+thread_local bool t_bones_task = false;
+struct BonesTaskMark
+{
+	BonesTaskMark() { t_bones_task = true; }
+	~BonesTaskMark() { t_bones_task = false; }
+};
+}
+bool on_bones_task() { return t_bones_task; }
+
 void XRay::Engine::CalculateBonesThread()
 {
+	BonesTaskMark bones_task_mark; // kt (#539)
 	PROF_THREAD("Secondary Task 3");
 	task_stamp stamp(CRenderDevice::FrameRecord::task_bones);
 	KtTaskScope kt_cost(KtFrameCost::tk_bones); // kt (#880)

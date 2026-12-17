@@ -29,6 +29,7 @@
 #include "script_callback_ex.h"
 #include "game_object_space.h"
 #include "profiler.h"
+#include "Level.h" // kt (#539): script_anim_flush finds the object by ID
 
 void __stdcall ActionCallback(IKinematics* tpKinematics);
 
@@ -646,11 +647,28 @@ void CScriptEntity::shedule_Update(u32 DT)
 	}
 }
 
-void ScriptCallBack(CBlend* B)
+// kt [perf] (#539, Anomaly/GAMMA/Monolith): the end of a script animation, when the blend ends on the bones task
+// (CalculateBonesThread -> UpdateTracks -> CBlend::update -> ScriptCallBack). The game thread runs Lua on the same
+// lua_State in that window (A-Life, net_Update, the parallel GC steps of #292) and LuaJIT is not thread-safe, so the
+// callback and ProcessScripts wait in this queue for the main thread (script_anim_flush from CLevel::OnFrame, after
+// the previous frame's secondary_tasks.wait). The same holds on the main thread while it renders: r__dsgraph_build
+// calls CalculateBones from seqRender with the game thread running. The object is kept by ID (it may be destroyed
+// before the flush) with the motion that ended: an end that no longer matches m_tpScriptAnimation (the action moved
+// on, another animation started) is stale and dropped, so it cannot mark a newer action done; one ID once per flush
+namespace
 {
-	CScriptEntity* l_tpScriptMonster = static_cast<CScriptEntity*>(B->CallbackParam);
-	VERIFY(l_tpScriptMonster);
-	if (l_tpScriptMonster->GetCurrentAction() && !B->bone_or_part)
+struct AnimDone
+{
+	u16 id;
+	MotionID motion;
+};
+xrCriticalSection g_anim_lock;
+xr_vector<AnimDone> g_anim_done;
+xr_vector<AnimDone> g_anim_run;
+
+void ScriptAnimationDone(CScriptEntity* l_tpScriptMonster)
+{
+	if (l_tpScriptMonster->GetCurrentAction())
 	{
 		if (!l_tpScriptMonster->GetCurrentAction()->m_tAnimationAction.m_bCompleted)
 			l_tpScriptMonster->object().callback(GameObject::eActionTypeAnimation)(
@@ -661,6 +679,50 @@ void ScriptCallBack(CBlend* B)
 		if (l_tpScriptMonster->GetActionCount())
 			l_tpScriptMonster->ProcessScripts();
 	}
+}
+}
+
+void ScriptCallBack(CBlend* B)
+{
+	CScriptEntity* l_tpScriptMonster = static_cast<CScriptEntity*>(B->CallbackParam);
+	VERIFY(l_tpScriptMonster);
+	if (B->bone_or_part)
+		return;
+	if (on_bones_task() || Device.isRendering)
+	{
+		xrCriticalSectionGuard guard(&g_anim_lock);
+		const u16 id = l_tpScriptMonster->object().ID();
+		for (const AnimDone& d : g_anim_done)
+			if (d.id == id && d.motion == B->motionID)
+				return;
+		g_anim_done.push_back({id, B->motionID});
+		return;
+	}
+	ScriptAnimationDone(l_tpScriptMonster);
+}
+
+void script_anim_flush(bool run)
+{
+	{
+		xrCriticalSectionGuard guard(&g_anim_lock);
+		g_anim_run.swap(g_anim_done);
+	}
+	if (run)
+	{
+		for (const AnimDone& d : g_anim_run)
+		{
+			// the stale check comes first and decides alone: {id, A} stale and {id, B} current must still end B.
+			// An end that was run invalidates m_tpScriptAnimation, so a second entry of the same id is stale too
+			CGameObject* object = smart_cast<CGameObject*>(Level().Objects.net_Find(d.id));
+			CScriptEntity* l_tpScriptMonster = object ? smart_cast<CScriptEntity*>(object) : nullptr;
+			if (!l_tpScriptMonster || object->getDestroy())
+				continue;
+			if (!(l_tpScriptMonster->m_tpScriptAnimation == d.motion))
+				continue; // stale: the animation this end belonged to is no longer the script's one
+			ScriptAnimationDone(l_tpScriptMonster);
+		}
+	}
+	g_anim_run.clear();
 }
 
 bool CScriptEntity::bfScriptAnimation()

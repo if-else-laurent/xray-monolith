@@ -304,9 +304,12 @@ CLevel::CLevel() :
 
 extern CAI_Space* g_ai_space;
 
+void script_anim_flush(bool run); // kt (#539): script_entity.cpp - script animation ends deferred from the bones task
+
 CLevel::~CLevel()
 {
     PROF_EVENT("CLevel::~CLevel", PROF_CAT(Scene));
+    script_anim_flush(false); // kt (#539): the IDs of this level's objects, not to be found in the next one
     // seamless world (kt): the collision model built aside calls this level's Load_GameSpecific_CFORM and
     // reads the materials; it must be done before anything of the level goes (#715: pure virtual call
     // in CDB::MODEL::build_arrays when a save was loaded while a neighbour's model was being built)
@@ -1489,6 +1492,9 @@ void CLevel::OnFrame()
 		// demonized: update wallmarks before rendering
 		::Render->update_Wallmarks();
 	}
+
+    // kt (#539): the script animation ends the bones task deferred - here no pool task runs beside the main thread
+    script_anim_flush(true);
 
 #ifdef DEBUG_MEMORY_MANAGER
     debug_memory_guard __guard__;
