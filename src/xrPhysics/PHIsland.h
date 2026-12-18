@@ -77,6 +77,7 @@ class CPHIsland : public dxWorld
 	static const int JOINTS_LIMIT = 1500;
 	static const int BODIES_LIMIT = 500;
 public:
+	IC int BodiesOwn() const { return m_nb; } // kt (#793): the object's own bodies, not the merged island's
 	IC bool IsObjGroun()
 	{
 		return nb > m_nb;

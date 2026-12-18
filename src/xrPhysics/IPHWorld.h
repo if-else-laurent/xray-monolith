@@ -52,6 +52,9 @@ class CRenderDeviceBase;
 extern "C" XRPHYSICS_API void __stdcall create_physics_world(bool mt, CObjectSpace* os, CObjectList* lo,
                                                              CRenderDeviceBase* dv);
 extern "C" XRPHYSICS_API void __stdcall destroy_physics_world();
+// kt (#793): physics of the frames since the last call - ms of FrameStep's steps, Step() calls, awake objects, their
+// bodies, recently disabled objects - for the frame journal; the counters are zeroed
+extern "C" XRPHYSICS_API void __stdcall kt_physics_take(float* ms, u32* steps, u32* awake, u32* bodies, u32* dozing);
 class CGameMtlLibrary;
 extern "C" XRPHYSICS_API void __stdcall set_mtl_lib(CGameMtlLibrary* l);
 extern "C" XRPHYSICS_API CObjectSpace* __stdcall create_object_space();

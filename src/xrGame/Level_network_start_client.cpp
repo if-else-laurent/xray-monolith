@@ -50,6 +50,14 @@ bool CLevel::net_start_client1()
 }
 
 #include "xrServer.h"
+#include "../xrEngine/kt_frame_cost.h"
+
+// kt (#793): the frame journal's physics columns - taken from xrPhysics once a frame by the journal (the engine does
+// not link xrPhysics); the world may already be gone between levels: kt_physics_take answers zeros then
+static void kt_physics_to_journal(KtFrameCost& C)
+{
+	kt_physics_take(&C.ph_ms, &C.ph_steps, &C.ph_awake, &C.ph_bodies, &C.ph_dozing);
+}
 
 bool CLevel::net_start_client2()
 {
@@ -146,6 +154,7 @@ bool CLevel::net_start_client4()
 		// Send physics to single or multithreaded mode
 
 		create_physics_world(!!psDeviceFlags.test(mtPhysics), &ObjectSpace, &Objects, &Device);
+		g_kt_frame.physics_take = kt_physics_to_journal; // kt (#793)
 
 
 		R_ASSERT(physics_world());

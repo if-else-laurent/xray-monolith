@@ -117,6 +117,7 @@ public:
 	IC bool Processing() { return b_processing; }
 	u32 CalcNumSteps(u32 dTime);
 	u16 ObjectsNumber();
+	void kt_count(u32& awake, u32& bodies, u32& dozing); // kt (#793), for the frame journal
 	u16 UpdateObjectsNumber();
 	IC u16 StepsShortCnt() { return m_steps_short_num; }
 	u64& StepsNum() { return m_steps_num; }

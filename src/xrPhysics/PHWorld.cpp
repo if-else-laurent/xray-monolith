@@ -302,6 +302,36 @@ void CPHWorld::OnFrame()
 //////////////////////////////////////////////////////////////////////////////
 //static dReal frame_time=0.f;
 
+// kt (#793, Anomaly/GAMMA/Monolith): what physics cost a frame, for the frame journal. Physics runs inside `logic`
+// (CPHWorld is a seqFrame consumer; with mtPhysics a seqFrameMT one, on the game thread), so the journal could not
+// tell it from the rest. Added to by the thread that steps the world, taken and zeroed by the main thread after it
+// waited for the game thread (kt_physics_take) - the same order the journal reads the game thread's parts in.
+static u64 kt_ph_ticks = 0; // CPU::QPC ticks inside FrameStep's steps
+static u32 kt_ph_steps = 0; // Step() calls: FrameStep's and the direct ones (a shell's activation, StepNumIterations)
+
+extern "C" XRPHYSICS_API void __stdcall kt_physics_take(float* ms, u32* steps, u32* awake, u32* bodies, u32* dozing)
+{
+	*ms = float(double(kt_ph_ticks) * 1000.0 / double(CPU::qpc_freq));
+	*steps = kt_ph_steps;
+	kt_ph_ticks = 0;
+	kt_ph_steps = 0;
+	*awake = *bodies = *dozing = 0;
+	if (ph_world && ph_world->Exist()) ph_world->kt_count(*awake, *bodies, *dozing);
+}
+
+// kt (#793): there is no one ODE world to walk - every physics object steps its own island (CPHIsland is a dxWorld),
+// so the bodies are summed over the awake objects. awake: the objects collided and stepped each step (shells,
+// characters; a sleeping one leaves m_objects); bodies: their own bodies; dozing: the recently disabled ones, which
+// are still checked every L2frames steps and wake on a touch
+void CPHWorld::kt_count(u32& awake, u32& bodies, u32& dozing)
+{
+	awake = m_objects.count();
+	dozing = m_recently_disabled_objects.count();
+	bodies = 0;
+	for (PH_OBJECT_I i = m_objects.begin(); m_objects.end() != i; ++i)
+		bodies += u32((*i)->Island().BodiesOwn());
+}
+
 void CPHWorld::Step()
 {
 	PROF_EVENT("CPHWorld::Step", PROF_CAT(Physics));
@@ -330,6 +360,7 @@ void CPHWorld::Step()
 
 	++m_steps_num;
 	++m_steps_short_num;
+	++kt_ph_steps; // kt (#793)
 	Device().StatPhysics()->ph_collision.Begin();
 
 
@@ -547,8 +578,10 @@ void CPHWorld::FrameStep(dReal step)
 
 	if (ph_console::g_bDebugDumpPhysicsStep && it_number > 20)
 		Msg("!!!TOO MANY PHYSICS STEPS PER FRAME = %d !!!", it_number);
+	const u64 kt_start = CPU::QPC(); // kt (#793)
 	for (UINT i = 0; i < it_number; ++i)
 		Step();
+	kt_ph_ticks += CPU::QPC() - kt_start;
 	b_processing = false;
 #ifdef DEBUG
 	debug_output().DBG_DrawStatAfterFrameStep();
