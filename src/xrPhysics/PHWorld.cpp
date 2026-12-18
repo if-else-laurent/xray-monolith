@@ -39,6 +39,28 @@
 //BOOL		g_bDebugDumpPhysicsStep				= 0;
 CPHWorld* ph_world = 0;
 
+// kt (#793, Anomaly/GAMMA/Monolith): what physics cost a frame, for the frame journal. Physics runs inside `logic`
+// (CPHWorld is a seqFrame consumer; with mtPhysics a seqFrameMT one, on the game thread), so the journal could not
+// tell it from the rest. Added to by the thread that steps the world, taken and zeroed by the main thread after it
+// waited for the game thread (kt_physics_take) - the same order the journal reads the game thread's parts in.
+// Counted only once the journal asked for them (kt_ph_on, set by the first kt_physics_take): the plain game without
+// the journal pays nothing. Both count every Step() - FrameStep's and the direct ones (a shell's activation on
+// spawn, a character's, StepNumIterations), so the ms and the steps tell the same steps.
+static bool kt_ph_on = false;
+static u64 kt_ph_ticks = 0; // CPU::QPC ticks inside Step()
+static u32 kt_ph_steps = 0; // Step() calls
+struct KtPhStep
+{
+	u64 start;
+	KtPhStep() : start(kt_ph_on ? CPU::QPC() : 0) {}
+	~KtPhStep()
+	{
+		if (!start) return;
+		kt_ph_ticks += CPU::QPC() - start;
+		++kt_ph_steps;
+	}
+};
+
 IPHWorld* __stdcall physics_world()
 {
 	return ph_world;
@@ -48,6 +70,8 @@ void __stdcall create_physics_world(bool mt, CObjectSpace* os, CObjectList* lo, 
 //IPHWorldUpdateCallbck &commander, 
 {
 	ph_world = xr_new<CPHWorld>(); //&commander
+	kt_ph_ticks = 0; // kt (#793): the first journal line of a level does not carry the last level's tail
+	kt_ph_steps = 0;
 	VERIFY(os);
 	//		VERIFY( lo );
 	VERIFY(dv);
@@ -302,15 +326,10 @@ void CPHWorld::OnFrame()
 //////////////////////////////////////////////////////////////////////////////
 //static dReal frame_time=0.f;
 
-// kt (#793, Anomaly/GAMMA/Monolith): what physics cost a frame, for the frame journal. Physics runs inside `logic`
-// (CPHWorld is a seqFrame consumer; with mtPhysics a seqFrameMT one, on the game thread), so the journal could not
-// tell it from the rest. Added to by the thread that steps the world, taken and zeroed by the main thread after it
-// waited for the game thread (kt_physics_take) - the same order the journal reads the game thread's parts in.
-static u64 kt_ph_ticks = 0; // CPU::QPC ticks inside FrameStep's steps
-static u32 kt_ph_steps = 0; // Step() calls: FrameStep's and the direct ones (a shell's activation, StepNumIterations)
 
 extern "C" XRPHYSICS_API void __stdcall kt_physics_take(float* ms, u32* steps, u32* awake, u32* bodies, u32* dozing)
 {
+	kt_ph_on = true;
 	*ms = float(double(kt_ph_ticks) * 1000.0 / double(CPU::qpc_freq));
 	*steps = kt_ph_steps;
 	kt_ph_ticks = 0;
@@ -335,6 +354,7 @@ void CPHWorld::kt_count(u32& awake, u32& bodies, u32& dozing)
 void CPHWorld::Step()
 {
 	PROF_EVENT("CPHWorld::Step", PROF_CAT(Physics));
+	KtPhStep kt_step; // kt (#793)
 #ifdef DEBUG
 	debug_output().dbg_reused_queries_per_step()	=0			;
 	debug_output().dbg_new_queries_per_step()		=0			;
@@ -360,7 +380,6 @@ void CPHWorld::Step()
 
 	++m_steps_num;
 	++m_steps_short_num;
-	++kt_ph_steps; // kt (#793)
 	Device().StatPhysics()->ph_collision.Begin();
 
 
@@ -578,10 +597,8 @@ void CPHWorld::FrameStep(dReal step)
 
 	if (ph_console::g_bDebugDumpPhysicsStep && it_number > 20)
 		Msg("!!!TOO MANY PHYSICS STEPS PER FRAME = %d !!!", it_number);
-	const u64 kt_start = CPU::QPC(); // kt (#793)
 	for (UINT i = 0; i < it_number; ++i)
 		Step();
-	kt_ph_ticks += CPU::QPC() - kt_start;
 	b_processing = false;
 #ifdef DEBUG
 	debug_output().DBG_DrawStatAfterFrameStep();
