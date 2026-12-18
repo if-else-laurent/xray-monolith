@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../xrEngine/IGame_Level.h" // kt (#685, #794): g_kt_frame
 #include "../../xrEngine/xr_object.h"
 #include "FBasicVisual.h"
 #include "SkeletonCustom.h"
@@ -128,6 +129,7 @@ void CRender::render_lights(light_Package& LP)
 				PIX_EVENT(GENERATE_SHMAPS);
 #endif
 				// generate spot shadowmap
+				const u32 kt_calls_from = RCache.stat.calls; // kt (#794): the spot shadow maps' draw calls
 				Target->phase_smap_spot_clear();
 				xr_vector<light*>& source = LP.v_shadowed;
 				light* L = source.back();
@@ -204,6 +206,7 @@ void CRender::render_lights(light_Package& LP)
 						L_spot_s.push_back(L);
 					}
 				}
+				g_kt_frame.shadow_draws += RCache.stat.calls - kt_calls_from; // kt (#794)
 			}
 			//		if (was_spot_shadowed)		->	accum spot shadowed
 			if (!L_spot_s.empty())
@@ -213,6 +216,7 @@ void CRender::render_lights(light_Package& LP)
 				PIX_EVENT(SPOT_LIGHTS_ACCUM_SH);
 #endif
 				stats.ls_shadowed_rendered += (u32)L_spot_s.size();
+				g_kt_frame.lights_shadowed += (u32)L_spot_s.size(); // kt (#685): the frame journal
 				for (light* L : L_spot_s)
 				{
 					Target->accum_spot(L);
@@ -269,6 +273,7 @@ void CRender::render_lights(light_Package& LP)
 
 					Target->accum_point(L);
 					++stats.ls_unshadowed_point_rendered;
+					g_kt_frame.lights_plain++; // kt (#685)
 					render_indirect(L);
 				}
 				LP.v_point.clear();
@@ -289,6 +294,7 @@ void CRender::render_lights(light_Package& LP)
 
 					Target->accum_spot(L);
 					++stats.ls_unshadowed_spot_rendered;
+					g_kt_frame.lights_plain++; // kt (#685)
 					render_indirect(L);
 				}
 				LP.v_spot.clear();

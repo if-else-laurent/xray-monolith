@@ -27,6 +27,10 @@ struct ENGINE_API KtFrameCost
 	float present_ms, limit_ms;
 	double present_at_ms; // since the journal's start, not reset by reset()
 	u32 lights_shadowed, lights_plain;
+	// kt (#794): what the renderer drew this frame - draw calls and triangles of the whole frame (CBackend's stat,
+	// taken in dxRenderDeviceRender::End before Present), the grass's draw calls (details, every pass: the main view and
+	// shadows), and the draw calls of the shadow maps (sun cascades and spot lights). Main thread, the renderer.
+	u32 draws, tris, details_draws, shadow_draws;
 	u32 destroy_objects; // kt (#771): objects the destroy queues let go this frame (n[destroy] counts the calls)
 	enum Mark { m_shot_actor = 1, m_shot_other = 2, m_flash = 4, m_save = 8, m_stream = 16, m_gc_cycle = 32, m_note = 64, m_hit = 128, m_gc_atomic = 256 };
 	volatile LONG marks; // set from any thread
@@ -158,6 +162,7 @@ struct ENGINE_API KtFrameCost
 		gc_step_max_ms = 0.f;
 		present_ms = limit_ms = 0.f;
 		lights_shadowed = lights_plain = 0;
+		draws = tris = details_draws = shadow_draws = 0;
 		destroy_objects = 0;
 		// marks and note are taken by the journal itself (kt_journal_frame), atomically and under its lock
 		worst_spawn_ms = 0.f;
