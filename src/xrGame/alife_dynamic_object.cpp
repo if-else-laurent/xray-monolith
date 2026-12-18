@@ -783,9 +783,10 @@ void CSE_ALifeInventoryBox::add_offline(const xr_vector<ALife::_OBJECT_ID>& save
 
 		if (!child->can_save())
 		{
+			// kt [perf] #549: the list walked is a copy the release does not shorten; stepping back looked at the
+			// released child again and left the last child out - online by its flag, in the level's list, under a
+			// freed id (two objects under one id later, as in #543). Upstream dropped the same step in add_offline_impl.
 			object->alife().release(child);
-			--i;
-			--n;
 			continue;
 		}
 		child->clear_client_data();
