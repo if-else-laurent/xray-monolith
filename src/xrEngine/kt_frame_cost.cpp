@@ -177,11 +177,12 @@ void kt_journal_open()
 		return;
 	}
 	string4096 head;
-	xr_sprintf(head, "# kt frame journal 5 (#685, #744, #745, #747, #762, #771, #791, #770, #794, #880, #793); started %04u-%02u-%02u %02u:%02u:%02u; keys %s\n"
+	xr_sprintf(head, "# kt frame journal 5 (#685, #744, #745, #747, #762, #771, #791, #770, #794, #880, #793, #802); started %04u-%02u-%02u %02u:%02u:%02u; keys %s\n"
 	                 "frame,t,dt,present_dt,logic,render,present,limit,wait,stream,server,spawn,spawn_n,offline_n,destroy_ms,destroy_n,models,textures,lua_gc,"
 	                 "gt_hud,gt_sound,gt_sheduler,gt_parallel,gt_alife,gt_script_gc,gt_mt,gt_gc,gc_steps,lua_mb,objects,lights_s,lights_u,gpu,gpu_lag,shaders,shader_ms,lua_kb,gc_max,x,y,z,state,marks,note,spawn_what,texture_what,model_what,shader_what,frame_what,ui_what,sched_n,sched_ms,sched_lua,sched_reg,sched_what,sched_classes,rt_ms,rt_lua,stalker_parts,draws,tris,details,shadow_draws,"
 	                 "task_pre,task_post,task_bones,task_vision,vision_n,task_max,"
-	                 "ph_ms,ph_steps,ph_active,ph_bodies,ph_dozing\n",
+	                 "ph_ms,ph_steps,ph_active,ph_bodies,ph_dozing,"
+	                 "tex_n,tex_ms,tex_mb,tex_held_mb,tex_held_n\n",
 	           t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, Core.Params);
 	fwrite(head, 1, xr_strlen(head), kt_journal.file);
 	fflush(kt_journal.file);
@@ -410,6 +411,14 @@ ENGINE_API void kt_journal_frame(float frame_ms, bool paused, bool menu, bool lo
 	// hundredths: the decision of #793 is about a millisecond, tenths would round half of it away
 	xr_sprintf(b, "%.2f,%u,%u,%u,%u", C.ph_ms, C.ph_steps, C.ph_awake, C.ph_bodies, C.ph_dozing);
 	line += b;
+	// kt (#802): textures read this frame from any thread - count, ms, MB; the textures held now - MB and count
+	line += ',';
+	kt_int(line, u32(InterlockedExchange(&C.texture_n, 0)));
+	kt_num(line, float(InterlockedExchange(&C.texture_us, 0)) / 1000.f);
+	kt_num(line, float(InterlockedExchange(&C.texture_kb, 0)) / 1024.f);
+	kt_num(line, float(double(InterlockedCompareExchange64(&C.texture_live, 0, 0)) / (1024.0 * 1024.0)));
+	xr_sprintf(b, "%u", u32(C.texture_live_n));
+	line += b;
 	line += '\n';
 	// kt (#1123): a frame whose scheduled objects took 20 ms or more - its dearest ones on a line of their own
 	if (C.sched_top_used && C.sched_ms >= 20.f)
@@ -423,6 +432,29 @@ ENGINE_API void kt_journal_frame(float frame_ms, bool paused, bool menu, bool lo
 		line += '\n';
 	}
 	kt_journal.front += line;
+}
+
+ENGINE_API float g_kt_texture_line_ms = 10.f;
+ENGINE_API void journal_texture_loaded(LPCSTR name, float ms, u32 bytes)
+{
+	KtFrameCost& C = g_kt_frame;
+	InterlockedIncrement(&C.texture_n);
+	InterlockedExchangeAdd(&C.texture_us, LONG(ms * 1000.f));
+	InterlockedExchangeAdd(&C.texture_kb, LONG(bytes / 1024));
+	const bool main = C.on_main();
+	if (main) C.worst(ms, C.texture_worst_ms, C.texture_worst, sizeof(C.texture_worst), name);
+	if (g_kt_texture_line_ms > 0.f && ms >= g_kt_texture_line_ms)
+	{
+		string256 text;
+		xr_sprintf(text, "texture: %s %.1f ms %u KB %s", name ? name : "?", ms, bytes / 1024, main ? "main" : "worker");
+		kt_journal_line(text);
+	}
+}
+ENGINE_API void textures_held_add(s64 bytes)
+{
+	InterlockedExchangeAdd64(&g_kt_frame.texture_live, bytes);
+	if (bytes > 0) InterlockedIncrement(&g_kt_frame.texture_live_n);
+	else if (bytes < 0) InterlockedDecrement(&g_kt_frame.texture_live_n);
 }
 
 ENGINE_API void kt_frame_keys()
@@ -443,6 +475,7 @@ ENGINE_API void kt_frame_keys()
 	if (LPCSTR k = strstr(params, "-kt_appear_every ")) sscanf(k + 17, "%d", &g_kt_appear_every); // kt (#772 step 7)
 	if (LPCSTR k = strstr(params, "-kt_frame_log ")) sscanf(k + 14, "%f", &g_kt_frame.log_ms);
 	if (LPCSTR k = strstr(params, "-kt_perf_log ")) sscanf(k + 13, "%f", &g_kt_frame.perf_s);
+	if (LPCSTR k = strstr(params, "-kt_texture_line ")) sscanf(k + 17, "%f", &g_kt_texture_line_ms);
 	if (g_kt_frame.log_ms > 0.f) Msg("* [kt frame] frames longer than %.0f ms are told to the log by stages", g_kt_frame.log_ms);
 	if (g_kt_frame.log_ms > 0.f && g_kt_frame.perf_s > 0.f) Msg("* [kt perf] all frames are summed and told every %.0f s", g_kt_frame.perf_s);
 	if (g_kt_frame.journal) Msg("* [kt journal] on (-kt_debug or -kt_frame_journal 1)");

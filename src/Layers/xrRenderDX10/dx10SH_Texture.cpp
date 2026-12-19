@@ -17,6 +17,7 @@ void fix_texture_name(LPSTR fn);
 #include "../xrRender/dxRenderDeviceRender.h"
 
 #include "StateManager/dx10ShaderResourceStateCache.h"
+#include "../../xrEngine/kt_frame_cost.h" // kt (#802): textures read and held, for the frame journal
 
 #define		PRIORITY_HIGH	12
 #define		PRIORITY_NORMAL	8
@@ -553,6 +554,11 @@ void CTexture::Load()
 		return;
 	}
 
+	// kt (#802): this read - the file, its decode, the D3D texture - for the frame journal, on whatever thread it runs
+	const bool kt_count = g_kt_frame.counting();
+	CTimer kt_timer;
+	if (kt_count) kt_timer.Start();
+
 	Preload();
 
 	bool bCreateView = true;
@@ -765,6 +771,14 @@ void CTexture::Load()
 		if (pSurface && bCreateView)
 			CHK_DX(HW.pDevice->CreateShaderResourceView(pSurface, NULL, &m_pSRView));
 	}
+	// kt (#802): what this texture holds now is added to the sum of held ones; Unload() takes it off
+	const u32 kt_bytes = flags.MemoryUsage;
+	if (kt_bytes)
+	{
+		held_bytes = kt_bytes;
+		textures_held_add(s64(kt_bytes));
+	}
+	if (kt_count) journal_texture_loaded(cName.c_str(), kt_timer.GetElapsed_sec() * 1000.f, kt_bytes);
 	PostLoad();
 	flags.bLoading = false;
 	flags.bLoaded = true;
@@ -781,6 +795,11 @@ void CTexture::Unload()
 	// Already unloaded or never loaded: nothing to do.
 	if (!flags.bLoaded)
 		return;
+	if (held_bytes) // kt (#802)
+	{
+		textures_held_add(-s64(held_bytes));
+		held_bytes = 0;
+	}
 #ifdef DEBUG
 	string_path				msg_buff;
 	xr_sprintf				(msg_buff,sizeof(msg_buff),"* Unloading texture [%s] pSurface RefCount=",cName.c_str());

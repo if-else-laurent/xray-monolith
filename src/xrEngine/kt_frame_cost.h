@@ -53,6 +53,14 @@ struct ENGINE_API KtFrameCost
 	// kt (#747): the dearest texture and model read on the main thread this frame
 	float texture_worst_ms, model_worst_ms;
 	string128 texture_worst, model_worst;
+	// kt (#802): textures read from any thread (CTexture::Load: the file, its decode and the D3D texture) - count, us
+	// and KB this frame, taken by the journal (InterlockedExchange) like shader_n; the Monolith loads most of them on
+	// its PPL tasks (textures_load_tasks), off the main thread, so the main thread's `textures` stage sees few. And the
+	// textures held now (bytes and count of loaded ones, by CTexture::flags.MemoryUsage: format and mips), never reset:
+	// added when one is loaded, taken off when it is unloaded (the level goes, eviction of stalled textures).
+	volatile LONG texture_n, texture_us, texture_kb;
+	volatile LONG64 texture_live;
+	volatile LONG texture_live_n;
 	// kt (#791): what the scheduler's update (CSheduler::ProcessStep, gt_sheduler) went on - only for the frame journal
 	// (`journal`; the [kt frame] lines of -kt_frame_log do not print it) - objects updated, ms in the
 	// scripts' binders (CScriptBinder::shedule_Update, inside the objects' ms), ms of the registration queue, the
@@ -211,7 +219,7 @@ struct ENGINE_API KtFrameCost
 			task_max_us[t] = 0;
 		}
 	}
-	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), shader_n(0), shader_us(0), perf_s(60.f), journal(false), zones(true), zones_frame(false), physics_take(nullptr) { note[0] = 0; sched_step_thread = sched_rt_thread = 0; reset(); }
+	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), shader_n(0), shader_us(0), texture_n(0), texture_us(0), texture_kb(0), texture_live(0), texture_live_n(0), perf_s(60.f), journal(false), zones(true), zones_frame(false), physics_take(nullptr) { note[0] = 0; sched_step_thread = sched_rt_thread = 0; reset(); }
 	float perf_s; // -kt_perf_log <s>: the [kt perf] line of all frames every so many seconds, 0 off
 	bool journal; // the journal of every frame (#685); kt [perf] #925: off unless -kt_debug or -kt_frame_journal 1
 	// the stages are counted for the long-frame lines and for the journal: either keeps them on
@@ -490,6 +498,13 @@ struct KtShaderScope
 		if (g_kt_frame.on_main()) g_kt_frame.worst(ms, g_kt_frame.shader_worst_ms, g_kt_frame.shader_worst, sizeof(g_kt_frame.shader_worst), name);
 	}
 };
+// kt (#802): a texture read (CTexture::Load), from any thread, while the stages are counted: the long ones (-kt_texture_line, 10 ms;
+// 0 off) told by name as a journal line "# texture: <name> <ms> ms <KB> KB <thread>" - off the main thread the
+// texture_what column cannot name them
+extern ENGINE_API float g_kt_texture_line_ms;
+ENGINE_API void journal_texture_loaded(LPCSTR name, float ms, u32 bytes);
+// a texture's bytes taken (+) or let go (-), from any thread, always (the sum must stay whole)
+ENGINE_API void textures_held_add(s64 bytes);
 // kt (#747): a stage of the main thread that also names its dearest item of the frame (a texture, a model)
 struct KtNamedScope
 {

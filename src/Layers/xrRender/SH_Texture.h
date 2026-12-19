@@ -94,6 +94,7 @@ public: //	Public class members (must be encapsulated furthur)
 #endif	//	USE_DX10
 	} flags;
 
+    u32 held_bytes = 0; // kt (#802): bytes this texture added to the frame journal's sum of held textures (dx10SH_Texture.cpp)
     u32 dwLastUsedFrame = 0; // frame index of last Apply() call — used for eviction
     // Set by owners that copy the surface instead of applying it, eviction skips these
     bool bNoEvict = false;
