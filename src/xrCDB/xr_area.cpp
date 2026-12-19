@@ -230,11 +230,18 @@ void CObjectSpace::kt_BuildModel(CDB::MODEL& target, bool base, CDB::build_callb
 	CDB::TRI* all_tris;
 	u32 vert_count, tri_count;
 	Fbox volume;
+	CTimer timer;
+	timer.Start();
 	kt_gather(base, chunks, cut, all_verts, vert_count, all_tris, tri_count, volume);
+	const u32 gathered = timer.GetElapsed_ms();
 	target.build_arrays(all_verts, vert_count, all_tris, tri_count, build_callback);
 	xr_free(all_verts);
 	xr_free(all_tris);
+	const u32 arrays = timer.GetElapsed_ms();
 	target.build_tree();
+	// #816: which step of the build the player waits for when held
+	Msg("* [kt stream] collisions: read and cut %u ms, arrays %u ms, tree %u ms; %u triangles", gathered, arrays - gathered,
+	    timer.GetElapsed_ms() - arrays, tri_count);
 }
 
 XRCDB_API u32 g_kt_static_generation = 0;
