@@ -154,10 +154,20 @@ void CLevelGraph::kt_build_reach()
 		return _abs(A.x - B.x) + _abs(A.z - B.z) < cell * 2.5f;
 	};
 	typedef std::pair<float, u32> Item;
+	// #975: most attached pieces (seam parts without an AI map) own no node; their table stays
+	// empty, so the fill and the seeding pass over all nodes are skipped for them
+	xr_vector<u32> owned(pieces, 0);
+	for (u32 n = 0; n < count; n++)
+		if (m_kt_piece[n] < pieces) owned[m_kt_piece[n]]++;
 	xr_vector<float> metres(count);
 	string256 report = "";
 	for (u32 p = 0; p < pieces; p++)
 	{
+		if (!owned[p])
+		{
+			xr_strcat(report, " 0");
+			continue;
+		}
 		std::fill(metres.begin(), metres.end(), flt_max);
 		std::priority_queue<Item, xr_vector<Item>, std::greater<Item> > queue;
 		for (u32 n = 0; n < count; n++)
