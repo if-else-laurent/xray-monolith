@@ -286,8 +286,20 @@ void CSoundRender_CoreA::default_device_changed()
     if (!pDeviceList)
         return;
 
+    // Re-enumerate first (#939): the "Default Device" entry keeps the OpenAL name of the
+    // default at enumeration time, so switching without it reopened the old output.
+    pDeviceList->Enumerate();
+    Msg("SOUND: OpenAL: Default device changed, %d devices found", pDeviceList->GetNumDevices());
+
     if (pDeviceList->GetNumDevices() == 0)
         return;
+
+    if (!pDeviceList->GetDeviceDescByName(snd_device_name.c_str()))
+    {
+        Msg("! SOUND: Current device not found after refresh: %s. Switching to default", snd_device_name.c_str());
+        switch_device(pDeviceList->GetDefaultDeviceName());
+        return;
+    }
 
     if (_stricmp(snd_device_name.c_str(), pDeviceList->GetDefaultDeviceName()) == 0)
     {

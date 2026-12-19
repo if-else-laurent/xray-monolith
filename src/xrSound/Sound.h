@@ -405,6 +405,7 @@ public:
 	virtual BOOL i_locked() = 0;
 	virtual BOOL is_ready() = 0;
 	virtual void refresh_devices() = 0;
+	virtual void request_device_refresh() = 0;
 	virtual void default_device_changed() = 0;
 	virtual void switch_device(LPCSTR device_name) = 0;
 

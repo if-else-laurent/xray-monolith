@@ -59,7 +59,10 @@ inline void CNotificationClient::Close()
 
 inline STDMETHODIMP_(HRESULT __stdcall) CNotificationClient::OnDeviceAdded(LPCWSTR pwstrDeviceId) 
 {
-    // A new audio device has been added.
+    // A new audio device has been added: re-enumerate on the sound thread (#939,
+    // upstream ignored it, so a headset connected after start never reached the list).
+    Msg("SOUND: system: output device added");
+    SoundRenderA->bPendingDeviceListRefresh = TRUE;
     return S_OK;
 }
 
@@ -72,12 +75,14 @@ inline STDMETHODIMP_(HRESULT __stdcall) CNotificationClient::OnDefaultDeviceChan
     if (flow != eRender || role != eConsole)
         return S_OK;
 
+    Msg("SOUND: system: default output changed");
     SoundRenderA->bPendingDefaultDeviceSwitch = TRUE;
     return S_OK;
 }
 
 inline STDMETHODIMP_(HRESULT __stdcall) CNotificationClient::OnDeviceRemoved(LPCWSTR pwstrDeviceId)
 {
+    Msg("SOUND: system: output device removed");
     SoundRenderA->bPendingDeviceListRefresh = TRUE;
     return S_OK;
 }

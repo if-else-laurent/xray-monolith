@@ -913,6 +913,21 @@ public:
 	}
 };
 #ifndef DEDICATED_SERVER
+// #939: re-enumerate OpenAL outputs without a restart (a device connected after start,
+// in case the system notification never arrives, e.g. under wine). Runs on the next
+// sound update; the options menu reads snd_device's list afresh when it is reopened.
+class CCC_soundDeviceRefresh : public IConsole_Command
+{
+public:
+	CCC_soundDeviceRefresh(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; };
+
+	virtual void Execute(LPCSTR args)
+	{
+		if (Sound && Sound->is_ready())
+			Sound->request_device_refresh();
+	}
+};
+
 class CCC_soundDevice : public CCC_Token
 {
 	typedef CCC_Token inherited;
@@ -1390,6 +1405,7 @@ void CCC_Register()
 
 #ifndef DEDICATED_SERVER
 	CMD1(CCC_soundDevice, "snd_device");
+	CMD1(CCC_soundDeviceRefresh, "snd_device_refresh");
 #endif
 	//psSoundRolloff = pSettings->r_float ("sound","rolloff"); clamp(psSoundRolloff, EPS_S, 2.f);
 	psSoundOcclusionScale = pSettings->r_float("sound", "occlusion_scale");

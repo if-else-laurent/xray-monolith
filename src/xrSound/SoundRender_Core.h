@@ -72,6 +72,7 @@ public:
 	virtual void _restart();
 	virtual void switch_device(LPCSTR device_name) {}
 	virtual void refresh_devices() {}
+	virtual void request_device_refresh() { bPendingDeviceListRefresh = TRUE; }
 
 	// Sound interface
 	void verify_refsound(ref_sound& S);
