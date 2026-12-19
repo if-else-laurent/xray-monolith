@@ -56,8 +56,8 @@ public:
 		mLimit(0),
 		mRules(SPLIT_FORCE_DWORD),
 		mNbPrimitives(0),
-		mCount(0),
-		mNbInvalidSplits(0)
+		mCount(),
+		mNbInvalidSplits()
 	{
 	}
 
@@ -108,20 +108,27 @@ public:
 	udword mRules; //!< Building/Splitting rules (a combination of flags)
 	udword mNbPrimitives; //!< Total number of primitives.
 	// Stats
-	inline_ void SetCount(udword nb) { mCount = nb; }
-	inline_ void IncreaseCount(udword nb) { mCount += nb; }
-	inline_ udword GetCount() const { return mCount; }
-	inline_ void SetNbInvalidSplits(udword nb) { mNbInvalidSplits = nb; }
-	inline_ void IncreaseNbInvalidSplits() { mNbInvalidSplits++; }
-	inline_ udword GetNbInvalidSplits() const { return mNbInvalidSplits; }
+	// kt #816: the hierarchy is built by several threads at once, each in its own lane - a subtree of
+	// the top kLaneDepth levels with its own node pool and its own counters. The tree is the same node
+	// for node as the serial one: a subtree only reorders its own range of the index list. The counts
+	// are summed over the lanes; the lanes' pools live as long as the builder, as the one pool did.
+	enum { kLaneDepth = 2, kLanes = 1 << kLaneDepth };
+	inline_ void SetCount(udword nb) { for (udword l = 0; l < kLanes; l++) mCount[l] = 0; mCount[0] = nb; }
+	inline_ void IncreaseCount(udword nb, udword lane = 0) { mCount[lane] += nb; }
+	inline_ udword GetCount() const { udword n = 0; for (udword l = 0; l < kLanes; l++) n += mCount[l]; return n; }
+	inline_ void SetNbInvalidSplits(udword nb) { for (udword l = 0; l < kLanes; l++) mNbInvalidSplits[l] = 0; mNbInvalidSplits[0] = nb; }
+	inline_ void IncreaseNbInvalidSplits(udword lane = 0) { mNbInvalidSplits[lane]++; }
+	inline_ udword GetNbInvalidSplits() const { udword n = 0; for (udword l = 0; l < kLanes; l++) n += mNbInvalidSplits[l]; return n; }
 
 private:
-	udword mCount; //!< Stats: number of nodes created
-	udword mNbInvalidSplits; //!< Stats: number of invalid splits
+	udword mCount[kLanes]; //!< Stats: number of nodes created
+	udword mNbInvalidSplits[kLanes]; //!< Stats: number of invalid splits
 public:
-	poolSS<AABBTreeNode, 16 * 1024> mPOOL;
-	inline_ AABBTreeNode* node_alloc() { return mPOOL.create(); }
-	inline_ void node_destroy(AABBTreeNode* & n) { return mPOOL.destroy(n); }
+	poolSS<AABBTreeNode, 16 * 1024> mPOOL[kLanes];
+	inline_ AABBTreeNode* node_alloc(udword lane = 0) { return mPOOL[lane].create(); }
+	// single-threaded (AABBTreeNode::destroy): a node of any lane goes back to the first pool's list;
+	// all the pools' blocks are freed with the builder
+	inline_ void node_destroy(AABBTreeNode* & n) { return mPOOL[0].destroy(n); }
 };
 
 class OPCODE_API AABBTreeOfAABBsBuilder : public AABBTreeBuilder

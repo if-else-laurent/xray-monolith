@@ -60,8 +60,8 @@ protected:
 	udword mNbPrimitives; //!< Number of primitives for this node
 	// Internal methods
 	udword Split(udword axis, AABBTreeBuilder* builder);
-	bool Subdivide(AABBTreeBuilder* builder);
-	void _BuildHierarchy(AABBTreeBuilder* builder);
+	bool Subdivide(AABBTreeBuilder* builder, udword lane = 0);
+	void _BuildHierarchy(AABBTreeBuilder* builder, udword depth = 0, udword lane = 0);
 };
 
 class OPCODE_API AABBTree : public AABBTreeNode

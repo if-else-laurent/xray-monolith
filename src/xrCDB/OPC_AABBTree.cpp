@@ -149,7 +149,7 @@ udword AABBTreeNode::Split(udword axis, AABBTreeBuilder* builder)
  *	\return		true if success
  */
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-bool AABBTreeNode::Subdivide(AABBTreeBuilder* builder)
+bool AABBTreeNode::Subdivide(AABBTreeBuilder* builder, udword lane)
 {
 	// Checkings
 	if (!builder) return false;
@@ -285,20 +285,20 @@ bool AABBTreeNode::Subdivide(AABBTreeBuilder* builder)
 		// - else stop subdividing
 		if (builder->mRules & SPLIT_COMPLETE)
 		{
-			builder->IncreaseNbInvalidSplits();
+			builder->IncreaseNbInvalidSplits(lane);
 			NbPos = mNbPrimitives >> 1;
 		}
 		else return true;
 	}
 
 	// Now create children and assign their pointers.
-	mP = builder->node_alloc();
+	mP = builder->node_alloc(lane);
 	CHECKALLOC(mP);
-	mN = builder->node_alloc();
+	mN = builder->node_alloc(lane);
 	CHECKALLOC(mN);
 
 	// Update stats
-	builder->IncreaseCount(2);
+	builder->IncreaseCount(2, lane);
 
 	// Assign children
 	mP->mNodePrimitives = &mNodePrimitives[0];
@@ -315,17 +315,34 @@ bool AABBTreeNode::Subdivide(AABBTreeBuilder* builder)
  *	\param		builder		[in] the tree builder
  */
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-void AABBTreeNode::_BuildHierarchy(AABBTreeBuilder* builder)
+// kt #816: a node this big has its two children built at once (the top AABBTreeBuilder::kLaneDepth
+// levels only). The streamed world's static model is 4-7 million triangles: built in one thread it took
+// 5-20 s, all of it while the player stood on [kt hold].
+static const udword kt_parallel_prims = 64 * 1024;
+
+void AABBTreeNode::_BuildHierarchy(AABBTreeBuilder* builder, udword depth, udword lane)
 {
 	// 1) Compute the global box for current node. The box is stored in mBV.
 	builder->ComputeGlobalBox(mNodePrimitives, mNbPrimitives, mBV);
 
 	// 2) Subdivide current node
-	Subdivide(builder);
+	Subdivide(builder, lane);
 
 	// 3) Recurse
-	if (mP) mP->_BuildHierarchy(builder);
-	if (mN) mN->_BuildHierarchy(builder);
+	// The children own disjoint ranges of the index list, so they may be built at once. Each running
+	// subtree keeps its own lane: the first child keeps the parent's, the second sets the bit of this
+	// depth - the subtrees running together never share a pool. Below kLaneDepth it is serial again.
+	if (mP && mN && depth < AABBTreeBuilder::kLaneDepth && mNbPrimitives >= kt_parallel_prims)
+	{
+		AABBTreeNode* P = mP;
+		xr_task_group children;
+		children.run([P, builder, depth, lane]() { P->_BuildHierarchy(builder, depth + 1, lane); });
+		mN->_BuildHierarchy(builder, depth + 1, lane | (1u << depth));
+		children.wait();
+		return;
+	}
+	if (mP) mP->_BuildHierarchy(builder, depth + 1, lane);
+	if (mN) mN->_BuildHierarchy(builder, depth + 1, lane);
 }
 
 
