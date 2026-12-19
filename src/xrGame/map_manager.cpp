@@ -304,7 +304,9 @@ void CMapManager::GetMapLocations(u16 id, xr_vector<CMapLocation*>& res)
 void CMapManager::Update()
 {
 	PROF_EVENT("Map: Update", PROF_CAT(UI));
-	delete_data(m_deffered_destroy_queue); //from prev frame
+	// kt (#1063, Anomaly/GAMMA/Monolith): the queue of the previous frame is deleted in FlushDestroyQueue on the main
+	// thread. With mt_map this function runs in seqParallel beside the frame's render: deleting a location here freed
+	// its CMiniMapSpot while CUIMiniMap::Draw was drawing it (csUi guards the list of children, not their lifetime).
 
 	Locations_it it = Locations().begin();
 	Locations_it it_e = Locations().end();
@@ -374,6 +376,11 @@ void CMapManager::QueueRemovedNotify(const shared_str& spot_type, u16 id)
 	spot.spot_type = spot_type;
 	spot.object_id = id;
 	m_removed_spots.push_back(spot);
+}
+
+void CMapManager::FlushDestroyQueue()
+{
+	delete_data(m_deffered_destroy_queue); //from prev frame
 }
 
 void CMapManager::FlushRemovedNotify()

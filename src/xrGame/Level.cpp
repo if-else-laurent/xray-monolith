@@ -1576,6 +1576,9 @@ void CLevel::OnFrame()
 		KtZoneScope kt_zone(KtFrameCost::z_l_map); // the map and the tasks
 		// the map update may run on the parallel thread so removals are reported to script from here
 		MapManager().FlushRemovedNotify();
+		// kt (#1063, Anomaly/GAMMA/Monolith): the locations removed last frame are deleted here, after the wait for the
+		// game thread and before this frame's render, so no map draws a spot while it is deleted
+		MapManager().FlushDestroyQueue();
 
 		if (g_mt_config.test(mtMap))
 			Device.seqParallel.push_back(xr_make_delegate(m_map_manager, &CMapManager::Update));

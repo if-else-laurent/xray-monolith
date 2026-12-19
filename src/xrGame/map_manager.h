@@ -24,6 +24,8 @@ class CMapManager
 public:
 	// called from the main thread only
 	void FlushRemovedNotify();
+	// kt (#1063, Anomaly/GAMMA/Monolith): called from the main thread only, outside the render and seqParallel
+	void FlushDestroyQueue();
 
 	CMapManager();
 	~CMapManager();
