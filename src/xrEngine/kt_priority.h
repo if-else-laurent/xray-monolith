@@ -57,6 +57,12 @@ struct ENGINE_API Settings
 	// the player went past the offline radius and the gap
 	float offline_per_frame;
 	float hold_s;
+	// #1106: the client's spawn queue lets at most so many physic objects enter a frame (heads; their own come with them)
+	// (-kt_physics_per_frame, 4; 0 - by the time budget only). Objects the game makes online itself (a corpse broken
+	// into a skeleton, CPHDestroyable::GenSpawnReplace; a skeleton split, CPHSkeleton::SpawnCopy) come past A-Life's
+	// count (-kt_online_per_frame); their spawn is cheap (7 ms for 300), their cost is in the physics step of
+	// seqFrameMT, which the time budget does not see: 200-300 a frame grew the frame to 37 s (#1103)
+	float physics_per_frame;
 };
 extern ENGINE_API Settings g_settings;
 extern ENGINE_API const char* names[count];

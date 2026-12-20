@@ -17,6 +17,7 @@
 #include "alife_schedule_registry.h"
 #include "alife_smart_terrain_registry.h"
 #include "alife_group_registry.h"
+#include "kt_priority_game.h" // kt (#1106)
 
 using namespace ALife;
 
@@ -25,7 +26,13 @@ void CALifeSimulatorBase::register_object(CSE_ALifeDynamicObject* object, bool a
 	object->on_before_register();
 
 	if (add_object)
+	{
 		objects().add(object);
+		// kt (#1106): a new object under an id: the time an old one of this id asked to come online is not its wait. A
+		// skeleton the game makes online itself (CPHDestroyable::GenSpawnReplace, CPHSkeleton::SpawnCopy) never asks,
+		// and took the old one's: the night of 20.12 counted 2000 skeletons waiting 76-99 s, some 50 min (#1103)
+		kt_prio::forget(object->ID);
+	}
 
 	graph().update(object);
 	scheduled().add(object);
