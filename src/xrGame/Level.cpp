@@ -1699,6 +1699,10 @@ void CLevel::OnFrame()
 		KtZoneScope kt_zone(KtFrameCost::z_l_world);
 		kt_watch_location(); // seamless world experiment (kt)
 	}
+	// kt (#967, #521, Anomaly/GAMMA/Monolith): the scripts' heap for the frame journal's lua_kb/lua_mb and the
+	// [kt perf] line - read once a frame on the main thread, only while the stages count (the plain game pays nothing)
+	if (g_kt_frame.counting())
+		g_kt_frame.lua_kb = u32(lua_gc(ai().script_engine().lua(), LUA_GCCOUNT, 0));
 
 	// update static sounds
 	if (!g_dedicated_server)
