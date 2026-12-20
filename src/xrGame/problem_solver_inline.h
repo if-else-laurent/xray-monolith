@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "kt_brain_probe.h" // kt (#1143)
+
 #define TEMPLATE_SPECIALIZATION template<\
 	typename _operator_condition,\
 	typename _operator,\
@@ -91,7 +93,12 @@ IC bool CProblemSolverAbstract::actual() const
 			evaluator((*I).condition()); // Log the unavailable property, including in Release.
 			return (false);
 		}
-		if ((*i).second->evaluate() != (*I).value())
+		bool kt_value;
+		{
+			KtBrainProbe kt_probe("eval", (*i).second->m_evaluator_name); // kt (#1143)
+			kt_value = (*i).second->evaluate();
+		}
+		if (kt_value != (*I).value())
 			return (false);
 	}
 	return (true);
@@ -229,7 +236,12 @@ IC bool CProblemSolverAbstract::evaluate_condition(typename xr_vector<COperatorC
 		return (false);
 
 	size_t index = I - m_current_state.conditions().begin();
-	m_current_state.add_condition(I, COperatorCondition(condition_id, condition_evaluator->evaluate()));
+	bool kt_value;
+	{
+		KtBrainProbe kt_probe("eval", condition_evaluator->m_evaluator_name); // kt (#1143)
+		kt_value = condition_evaluator->evaluate();
+	}
+	m_current_state.add_condition(I, COperatorCondition(condition_id, kt_value));
 	I = m_current_state.conditions().begin() + index;
 	E = m_current_state.conditions().end();
 	return (true);
