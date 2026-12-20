@@ -70,7 +70,7 @@ void CPlanner::update()
 {
 	m_solving = true;
 	{
-		KtBrainProbe kt_probe("solve", object_name()); // kt (#1143)
+		KT_BRAIN_PROBE("solve", initialized() ? current_action().m_action_name : "<none>"); // kt (#1143)
 		solve();
 	}
 	m_solving = false;
@@ -117,14 +117,14 @@ void CPlanner::update()
 		if (current_action_id() != solution().front() && allow_action_switch(current_action_id(), solution().front()))
 		{
 			{
-				KtBrainProbe kt_probe("final", current_action().m_action_name); // kt (#1143)
+				KT_BRAIN_PROBE("final", current_action().m_action_name); // kt (#1143)
 				current_action().finalize();
 			}
 			m_current_action_id = solution().front();
 			//Alundaio: More detailed logging for initializing action
 			if (bDbgAct == true)
 				Msg("DEBUG: Action [%s] initializing", current_action().m_action_name);
-			KtBrainProbe kt_probe("init", current_action().m_action_name); // kt (#1143)
+			KT_BRAIN_PROBE("init", current_action().m_action_name); // kt (#1143)
 			current_action().initialize();
 		}
 	}
@@ -135,7 +135,7 @@ void CPlanner::update()
 		//Alundaio: More detailed logging for initializing action
 		if (bDbgAct == true)
 			Msg("DEBUG: Action [%s] initializing", current_action().m_action_name);
-		KtBrainProbe kt_probe("init", current_action().m_action_name); // kt (#1143)
+		KT_BRAIN_PROBE("init", current_action().m_action_name); // kt (#1143)
 		current_action().initialize();
 	}
 
@@ -145,7 +145,7 @@ void CPlanner::update()
 
 	//-Alundaio: Debug Action
 
-	KtBrainProbe kt_probe("exec", current_action().m_action_name); // kt (#1143)
+	KT_BRAIN_PROBE("exec", current_action().m_action_name); // kt (#1143)
 	current_action().execute();
 }
 

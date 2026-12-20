@@ -95,7 +95,7 @@ IC bool CProblemSolverAbstract::actual() const
 		}
 		bool kt_value;
 		{
-			KtBrainProbe kt_probe("eval", (*i).second->m_evaluator_name); // kt (#1143)
+			KT_BRAIN_PROBE("eval", (*i).second->m_evaluator_name); // kt (#1143)
 			kt_value = (*i).second->evaluate();
 		}
 		if (kt_value != (*I).value())
@@ -238,7 +238,7 @@ IC bool CProblemSolverAbstract::evaluate_condition(typename xr_vector<COperatorC
 	size_t index = I - m_current_state.conditions().begin();
 	bool kt_value;
 	{
-		KtBrainProbe kt_probe("eval", condition_evaluator->m_evaluator_name); // kt (#1143)
+		KT_BRAIN_PROBE("eval", condition_evaluator->m_evaluator_name); // kt (#1143)
 		kt_value = condition_evaluator->evaluate();
 	}
 	m_current_state.add_condition(I, COperatorCondition(condition_id, kt_value));
