@@ -168,6 +168,50 @@ BOOL CBulletManager::test_callback(const collide::ray_defs& rd, CObject* object,
 //	Device.Statistic.TEST0.End();
 //return TRUE-продолжить трассировку / FALSE-закончить трассировку
 
+// kt (#1132, Anomaly/GAMMA/Monolith): merge impact particles of nearby hits.
+// A burst into one spot stacks many short groups of large soft sprites; when a
+// hit lands within kt_impact_merge_r metres of a hit with the same material
+// pair that is younger than kt_impact_merge_t seconds, its particles are not
+// spawned (the sound and the wallmark stay). 0 in either key keeps the old way.
+float g_kt_impact_merge_r = 0.f;
+float g_kt_impact_merge_t = 0.f;
+
+namespace
+{
+	struct kt_impact
+	{
+		Fvector pos;
+		const void* pair;
+		u32 time;
+	};
+
+	const u32 kt_impact_ring_size = 32;
+	kt_impact kt_impact_ring[kt_impact_ring_size] = {};
+	u32 kt_impact_ring_next = 0;
+
+	// true when the particles of this hit are to be skipped; otherwise the hit is remembered
+	bool impact_ps_merged(const Fvector& pos, const void* pair)
+	{
+		if (g_kt_impact_merge_r <= 0.f || g_kt_impact_merge_t <= 0.f || !pair)
+			return false;
+		const u32 now = Device.dwTimeGlobal;
+		const u32 window = u32(iFloor(g_kt_impact_merge_t * 1000.f));
+		const float r2 = g_kt_impact_merge_r * g_kt_impact_merge_r;
+		for (u32 i = 0; i < kt_impact_ring_size; ++i)
+		{
+			const kt_impact& k = kt_impact_ring[i];
+			if (k.pair == pair && now - k.time < window && k.pos.distance_to_sqr(pos) < r2)
+				return true;
+		}
+		kt_impact& k = kt_impact_ring[kt_impact_ring_next];
+		kt_impact_ring_next = (kt_impact_ring_next + 1) % kt_impact_ring_size;
+		k.pos = pos;
+		k.pair = pair;
+		k.time = now;
+		return false;
+	}
+}
+
 void CBulletManager::FireShotmark(SBullet* bullet, const Fvector& vDir, const Fvector& vEnd, collide::rq_result& R,
                                   u16 target_material, const Fvector& vNormal, bool ShowMark)
 {
@@ -238,7 +282,7 @@ void CBulletManager::FireShotmark(SBullet* bullet, const Fvector& vDir, const Fv
 		pos.k.normalize(particle_dir);
 		Fvector::generate_orthonormal_basis(pos.k, pos.j, pos.i);
 		pos.c.set(vEnd);
-		if (ps_name && ShowMark)
+		if (ps_name && ShowMark && !impact_ps_merged(vEnd, mtl_pair))
 		{
 			//отыграть партиклы попадания в материал
 			intrusive_ptr<CParticlesObject> ps = Particles::Details::Create(ps_name,TRUE);
