@@ -11,7 +11,7 @@ namespace kt_prio
 {
 // the shares are the scheme's, "approximate until the stand" (the user, 08.12): living 35, hazards 10, items 20,
 // physics 10, lights 5, sound 5, world 15
-ENGINE_API Settings g_settings = {TRUE, 8.f, {35.f, 10.f, 20.f, 10.f, 5.f, 5.f, 15.f}, 0.5f, 30.f, 100.f, 50.f, 64.f, 10.f};
+ENGINE_API Settings g_settings = {TRUE, 8.f, {35.f, 10.f, 20.f, 10.f, 5.f, 5.f, 15.f}, 0.5f, 30.f, 100.f, 50.f, 64.f, 10.f, 4.f};
 ENGINE_API const char* names[count] = {"living", "hazards", "items", "physics", "lights", "sound", "world"};
 ENGINE_API KeyOf g_key_of = nullptr;
 
@@ -58,6 +58,7 @@ bool apply_preset(LPCSTR name)
 	take("gap_m", g_settings.gap_m);
 	take("offline_per_frame", g_settings.offline_per_frame);
 	take("hold_s", g_settings.hold_s);
+	take("physics_per_frame", g_settings.physics_per_frame);
 	for (int c = 0; c < count; ++c)
 	{
 		string64 line;
@@ -68,10 +69,10 @@ bool apply_preset(LPCSTR name)
 	take("ahead_budget", g_kt_chunk.ahead_budget); // the world's ceiling (step 5)
 	xr_strcpy(g_preset, name);
 	Msg("* [kt priority] set [%s]: frame %.1f ms, shares %.0f/%.0f/%.0f/%.0f/%.0f/%.0f/%.0f, %u online and %.0f offline a frame, "
-	    "the world %.1f ms at most",
+	    "the world %.1f ms at most, %.0f physic objects a frame",
 	    name, g_settings.frame_ms, g_settings.share[0], g_settings.share[1], g_settings.share[2], g_settings.share[3],
 	    g_settings.share[4], g_settings.share[5], g_settings.share[6], g_kt_chunk.online_per_frame,
-	    g_settings.offline_per_frame, g_kt_chunk.ahead_budget);
+	    g_settings.offline_per_frame, g_kt_chunk.ahead_budget, g_settings.physics_per_frame);
 	return true;
 }
 
@@ -96,6 +97,7 @@ void read_keys(LPCSTR params)
 	if (LPCSTR k = strstr(params, "-kt_gap ")) sscanf(k + 8, "%f", &g_settings.gap_m);
 	if (LPCSTR k = strstr(params, "-kt_offline_per_frame ")) sscanf(k + 22, "%f", &g_settings.offline_per_frame);
 	if (LPCSTR k = strstr(params, "-kt_online_hold ")) sscanf(k + 16, "%f", &g_settings.hold_s);
+	if (LPCSTR k = strstr(params, "-kt_physics_per_frame ")) sscanf(k + 22, "%f", &g_settings.physics_per_frame);
 	for (int c = 0; c < count; ++c)
 	{
 		string64 key;
@@ -115,6 +117,8 @@ void read_keys(LPCSTR params)
 	    g_settings.unload_min_ms, g_settings.mandatory_m, g_settings.ahead_m, g_settings.gap_m);
 	Msg("* [kt priority] going offline: %.0f an update at most, the least important first; online for %.0f s at least",
 	    g_settings.offline_per_frame, g_settings.hold_s);
+	Msg("* [kt priority] physic objects: %.0f a frame at most into the client (0 - by the time budget only)",
+	    g_settings.physics_per_frame);
 }
 
 bool active() { return g_kt_chunk.active && g_settings.on && g_settings.frame_ms > 0.f; }
@@ -250,6 +254,7 @@ void kt_priority_commands()
 	CMD4(CCC_Float, "kt_ahead_ring", &kt_prio::g_settings.ahead_m, 0.f, 1000.f);
 	CMD4(CCC_Float, "kt_offline_per_frame", &kt_prio::g_settings.offline_per_frame, 0.f, 100000.f);
 	CMD4(CCC_Float, "kt_online_hold", &kt_prio::g_settings.hold_s, 0.f, 600.f);
+	CMD4(CCC_Float, "kt_physics_per_frame", &kt_prio::g_settings.physics_per_frame, 0.f, 10000.f);
 	// one command object each (CMD4 keeps one static object per place in the code)
 	static string64 names[kt_prio::count];
 	for (int c = 0; c < kt_prio::count; ++c)

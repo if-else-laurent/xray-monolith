@@ -1016,7 +1016,10 @@ void CLevel::ProcessSpawnEvents()
 				const float left = kt_prio::allowance(c, pass);
 				const float dear = kt_prio::cost(head.section);
 				const bool first = pass == 1 && kt_prio::account().n[c] == 0 && left > 0.f;
-				const bool go = head.v.mandatory || first || (left > 0.f && dear <= left);
+				// kt (#1106): physic objects by their number too - their price is the physics step, not the spawn
+				const float most = kt_prio::g_settings.physics_per_frame;
+				const bool counted_out = c == kt_prio::physics && most > 0.f && float(kt_prio::account().n[c]) >= most;
+				const bool go = head.v.mandatory || (!counted_out && (first || (left > 0.f && dear <= left)));
 				if (!go)
 				{
 					if (pass == 1)
