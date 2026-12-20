@@ -552,6 +552,12 @@ struct playing_pred
 
 void CActor::Hit(SHit* pHDS)
 {
+	// kt (#1112, #685): the frame journal's hit mark - a blow, a wound or an explosion, not every tick of radiation or psi
+	if (g_kt_frame.journal && pHDS->damage() > 0.f &&
+	    (pHDS->hit_type == ALife::eHitTypeWound || pHDS->hit_type == ALife::eHitTypeFireWound ||
+	     pHDS->hit_type == ALife::eHitTypeStrike || pHDS->hit_type == ALife::eHitTypeExplosion ||
+	     pHDS->hit_type == ALife::eHitTypeWound_2))
+		g_kt_frame.mark(KtFrameCost::m_hit);
 	bool b_initiated = pHDS->aim_bullet; // physics strike by poltergeist
 
 	pHDS->aim_bullet = false;

@@ -861,6 +861,7 @@ void IGame_Level::kt_stream_tick()
 	Msg("* [kt stream] from the decision: collisions built in %u ms, buffers read in %u ms, visuals read ahead by %u ms, swapped at %u ms; the model %u KB, %u triangles",
 	    u32(kt_cform_ready_ms), come[0] ? u32(kt_stage_ready_ms) : 0u, come[0] ? kt_ahead_ready_ms : 0u, built_ms, model_kb, model_tris);
 	g_kt_frame.changed_frame = Device.dwFrame;
+	g_kt_frame.mark(KtFrameCost::m_stream); // kt (#1112): the frame journal - the frame the neighbours were swapped in
 	kt_stream_state = 0;
 }
 

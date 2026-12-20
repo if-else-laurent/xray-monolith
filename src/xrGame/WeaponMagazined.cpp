@@ -895,6 +895,8 @@ void CWeaponMagazined::PlaySoundShot()
 
 void CWeaponMagazined::OnShot()
 {
+	if (g_kt_frame.journal) // kt (#1112, #685): the frame journal's shot / npc_shot mark
+		g_kt_frame.mark(ParentIsActor() ? KtFrameCost::m_shot_actor : KtFrameCost::m_shot_other);
 	// Shot Sound
 	PlaySoundShot();
 
