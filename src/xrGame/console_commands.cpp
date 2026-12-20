@@ -2693,6 +2693,8 @@ public:
 	}
 };
 extern int g_kt_child_crow; // kt (#945)
+extern float g_kt_impact_merge_r; // kt (#1132)
+extern float g_kt_impact_merge_t; // kt (#1132)
 
 void CCC_RegisterCommands()
 {
@@ -2921,6 +2923,8 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Integer, "kt_child_crow", &g_kt_child_crow, 0, 1);
 	// kt (#1114): 1 - small .anm/.ppe (shoot effectors) read from the archives once per session, the bytes kept by path
 	CMD4(CCC_Integer, "kt_effector_cache", &psKtEffectorCache, 0, 1);
+	CMD4(CCC_Float, "kt_impact_merge_r", &g_kt_impact_merge_r, 0.f, 2.f); // kt (#1132)
+	CMD4(CCC_Float, "kt_impact_merge_t", &g_kt_impact_merge_t, 0.f, 2.f); // kt (#1132)
 
 	// Physics
 	CMD1(CCC_PHFps, "ph_frequency");
