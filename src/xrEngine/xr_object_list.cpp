@@ -31,7 +31,7 @@ struct KtSectionCost
 };
 xr_map<shared_str, KtSectionCost> s_kt_destroy_sections;
 
-void kt_destroy_parts_flush(bool print)
+void destroy_parts_flush(bool print)
 {
 	KtDestroyParts& p = g_kt_destroy_parts;
 	if (print && p.n >= 64)
@@ -563,7 +563,7 @@ void CObjectList::ProcessDestroyQueueImpl(Objects& queue, u32 cap, float budget_
     }
     // kt (#771): a burst of departures is over once the queue is empty - its parts go to the log
     if (g_kt_destroy_parts.on && g_kt_destroy_parts.n && destroy_queue.empty() && force_destroy_queue.empty())
-        kt_destroy_parts_flush(true);
+        destroy_parts_flush(true);
 }
 
 bool CObjectList::kt_destroy_now(CObject* O)

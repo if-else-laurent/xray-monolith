@@ -196,7 +196,12 @@ struct ENGINE_API KtFrameCost
 		shader_worst_ms = texture_worst_ms = model_worst_ms = frame_worst_ms = ui_worst_ms = 0.f;
 		shader_worst[0] = texture_worst[0] = model_worst[0] = frame_worst[0] = ui_worst[0] = 0;
 		zones_reset();
-		for (int t = 0; t < task_count; t++) task_us[t] = task_n[t] = task_max_us[t] = 0;
+		for (int t = 0; t < task_count; t++)
+		{
+			task_us[t] = 0;
+			task_n[t] = 0;
+			task_max_us[t] = 0;
+		}
 	}
 	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), shader_n(0), shader_us(0), perf_s(60.f), journal(false), zones(true), zones_frame(false) { note[0] = 0; sched_step_thread = sched_rt_thread = 0; reset(); }
 	float perf_s; // -kt_perf_log <s>: the [kt perf] line of all frames every so many seconds, 0 off

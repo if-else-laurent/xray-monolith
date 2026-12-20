@@ -1808,7 +1808,7 @@ void CLevel::script_gc()
 		PROF_EVENT("CLevel::script_gc", PROF_CAT(Script));
 		KtFrameScope kt_cost(KtFrameCost::lua_gc); // kt (#762): the journal's lua_gc
 		KtGameScope kt_game_cost(KtFrameCost::gt_script_gc); // when it runs in seqParallel
-		kt_lua_gc_step(ai().script_engine().lua(), psLUA_GCSTEP);
+		lua_gc_step_paced(ai().script_engine().lua(), psLUA_GCSTEP);
 	}
 	
 }
@@ -1873,6 +1873,7 @@ static void kt_udata_report()
 	{
 		next_ms = now + 60000;
 		total_before = kt_lj_udata_total;
+		xrCriticalSection::raii guard(&kt_udata_lock); // the sampling hook adds from the thread that runs Lua
 		kt_udata_sites.clear();
 		return;
 	}
@@ -1912,7 +1913,7 @@ static void kt_lua_gc_atomic_log(lua_State* L)
 // kt (#936, engine-contract): without the keys and with lua_gc_pace 0 (the default) a step is upstream's lua_gc alone -
 // no state reads, no clock, no log; LuaJIT's account of the atomic phase (kt_lj_atomic_on) and the [kt gc atomic]
 // lines only while the stages count, lua_udata_sample by its own console value
-int CLevel::kt_lua_gc_step(lua_State* L, int data)
+int CLevel::lua_gc_step_paced(lua_State* L, int data)
 {
 	const bool kt_count = g_kt_frame.counting();
 	kt_lj_atomic_on = kt_count ? 1 : 0;
@@ -1955,7 +1956,7 @@ bool CLevel::Load(u32 dwNum)
 // demonized: called from Device, via Device.LuaGC pointer
 int CLevel::LuaGC()
 {
-    return kt_lua_gc_step(ai().script_engine().lua(), psLua_ParallelGCStep); // kt (#762): 2 - not stepped
+    return lua_gc_step_paced(ai().script_engine().lua(), psLua_ParallelGCStep); // kt (#762): 2 - not stepped
 }
 void CLevel::LuaGCDebug()
 {
