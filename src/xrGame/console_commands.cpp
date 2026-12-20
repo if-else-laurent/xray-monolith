@@ -39,6 +39,7 @@
 #include "../xrSound/Sound.h"
 #include "ui/UIStatic.h"
 #include "zone_effector.h"
+#include "../xrCore/kt_file_bytes.h" // kt (#1114): kt_effector_cache
 #include "GameTask.h"
 #include "MainMenu.h"
 #include "saved_game_wrapper.h"
@@ -2918,6 +2919,8 @@ void CCC_RegisterCommands()
 	CMD3(CCC_KtWorldMask, "kt_ai_ignore_actor", &g_kt_ai, 1);
 	// kt (#945): 1 - items in boxes and rucks are not updated every frame for being near the camera
 	CMD4(CCC_Integer, "kt_child_crow", &g_kt_child_crow, 0, 1);
+	// kt (#1114): 1 - small .anm/.ppe (shoot effectors) read from the archives once per session, the bytes kept by path
+	CMD4(CCC_Integer, "kt_effector_cache", &psKtEffectorCache, 0, 1);
 
 	// Physics
 	CMD1(CCC_PHFps, "ph_frequency");

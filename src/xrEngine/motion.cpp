@@ -3,6 +3,7 @@
 
 #include "motion.h"
 #include "envelope.h"
+#include "../xrCore/kt_file_bytes.h"
 
 #define EOBJ_OMOTION 0x1100
 #define EOBJ_SMOTION 0x1200
@@ -104,7 +105,7 @@ void COMotion::SaveMotion(const char* buf)
 
 bool COMotion::LoadMotion(const char* buf)
 {
-	destructor<IReader> F(FS.r_open(buf));
+	destructor<IReader> F(kt_cached_r_open(buf)); // kt (#1114): bytes read once per session
 	R_ASSERT(F().find_chunk(EOBJ_OMOTION));
 	return Load(F());
 }

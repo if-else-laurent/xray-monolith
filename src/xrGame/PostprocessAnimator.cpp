@@ -2,6 +2,7 @@
 #pragma hdrstop
 
 #include "postprocessanimator.h"
+#include "../xrCore/kt_file_bytes.h"
 #ifndef _PP_EDITOR_
 #include "ActorEffector.h"
 #endif
@@ -88,7 +89,7 @@ void CPostprocessAnimator::Load(LPCSTR name)
 	{
 		if (!xr_strcmp(ext,POSTPROCESS_FILE_EXTENSION))
 		{
-			IReader* F = FS.r_open(full_path);
+			IReader* F = kt_cached_r_open(full_path); // kt (#1114): bytes read once per session
 			u32 dwVersion = F->r_u32();
 			//.       VERIFY (dwVersion == POSTPROCESS_FILE_VERSION);
 			//load base color

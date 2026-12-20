@@ -138,6 +138,9 @@
     <ClCompile Include="LocatorAPI.cpp">
       <Filter>FS</Filter>
     </ClCompile>
+    <ClCompile Include="kt_file_bytes.cpp">
+      <Filter>FS</Filter>
+    </ClCompile>
     <ClCompile Include="LocatorAPI_auth.cpp">
       <Filter>FS</Filter>
     </ClCompile>
@@ -448,6 +451,9 @@
       <Filter>FS</Filter>
     </ClInclude>
     <ClInclude Include="LocatorAPI.h">
+      <Filter>FS</Filter>
+    </ClInclude>
+    <ClInclude Include="kt_file_bytes.h">
       <Filter>FS</Filter>
     </ClInclude>
     <ClInclude Include="LocatorAPI_defs.h">
