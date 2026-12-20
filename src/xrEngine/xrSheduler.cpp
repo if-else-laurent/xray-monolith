@@ -331,23 +331,29 @@ BOOL SchedulerLog = FALSE;
 extern ENGINE_API IGame_Level* g_pGameLevel;
 // kt (#791, #1123): one scheduled object's update into the frame's columns and top and the minute's tally. Names are
 // made only for an object new to the minute or among the frame's dearest; the rest is a typeid and a few adds.
-static void kt_sched_count(ISheduled* object, u64 ticks, bool minute)
+static void sched_journal_count(ISheduled* object, u64 ticks, bool minute)
 {
 	KtFrameCost& C = g_kt_frame;
 	const float ms = float(double(ticks) * 1000.0 / double(CPU::qpc_freq));
 	const float lua_ms = C.sched_cur_lua_ms;
 	LPCSTR cls = typeid(*object).name();
 	C.sched_add(cls, ms);
-	CObject* O = dynamic_cast<CObject*>(object);
+	CObject* O = nullptr; // cast only when named or keyed: not a price of every object
+	bool cast = false;
+	auto as_object = [&]() {
+		if (!cast) O = dynamic_cast<CObject*>(object);
+		cast = true;
+		return O;
+	};
 	string128 what;
 	what[0] = 0;
 	auto name = [&]() {
 		if (what[0]) return;
 		LPCSTR c = strncmp(cls, "class ", 6) ? cls : cls + 6;
-		if (O)
-			xr_sprintf(what, "%s:%s/%s", c, O->cNameSect().c_str(), O->cName().c_str());
+		if (as_object())
+			_snprintf_s(what, sizeof(what), _TRUNCATE, "%s:%s/%s", c, O->cNameSect().c_str(), O->cName().c_str());
 		else
-			xr_sprintf(what, "%s:%s", c, object->shedule_Name().c_str());
+			_snprintf_s(what, sizeof(what), _TRUNCATE, "%s:%s", c, object->shedule_Name().c_str());
 		for (char* p = what; *p; p++)
 			if (*p == ',' || *p == ';' || *p == ' ' || *p == '\n' || *p == '\r') *p = '_';
 	};
@@ -364,7 +370,7 @@ static void kt_sched_count(ISheduled* object, u64 ticks, bool minute)
 	if (!minute) return;
 	KtSchedTally& M = g_kt_sched_tally;
 	M.all_t += ticks;
-	KtSchedTally::Slot* x = M.find(object, O ? O->ID() : 0);
+	KtSchedTally::Slot* x = M.find(object, as_object() ? O->ID() : 0);
 	if (!x)
 	{
 		M.rest_t += ticks;
@@ -425,7 +431,9 @@ void CSheduler::ProcessStep()
 	// kt (#791, #1123): whose updates this step went on - the journal's sched_* columns, the long frames' and the
 	// minute's [kt sched] lines; the binders count their Lua only inside this loop
 	const bool kt_on = g_kt_frame.sched_on();
-	const bool kt_minute = kt_on && g_kt_frame.sched_minute_on();
+	// the minute's tally leaves out the level's loading (its precache frames, the flush of the whole queue)
+	const bool kt_minute = kt_on && g_kt_frame.sched_minute_on() && Device.dwPrecacheFrame == 0 &&
+	                       !(g_pGameLevel && g_pGameLevel->schedulerFlush);
 	if (kt_on) g_kt_frame.sched_step_thread = GetCurrentThreadId();
 	{
 		for (i = 0; i < ItemsBatch.size(); ++i)
@@ -466,7 +474,7 @@ void CSheduler::ProcessStep()
 			T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(_max(u32(T.Object->shedule.t_max), u32(1000)))));
 
 			if (kt_on)
-				kt_sched_count(T.Object, CPU::QPC() - kt_start, kt_minute);
+				sched_journal_count(T.Object, CPU::QPC() - kt_start, kt_minute);
 
 			// Fill item structure
 			Item TNext;

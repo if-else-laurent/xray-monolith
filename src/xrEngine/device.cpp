@@ -576,6 +576,8 @@ void CRenderDevice::on_idle()
 				}
 			}
 		}
+		// kt (#1123): a level's loading starts the minute's tally of scheduled objects anew (pointers of the old level)
+		if ((!g_loading_events.empty() || !g_pGameLevel) && (g_kt_sched_tally.used || g_kt_sched_tally.all_t)) g_kt_sched_tally.clear();
 		kt_journal_frame(frame_ms, Device.Paused() != FALSE, IsMainMenuActive(), !g_loading_events.empty());
 		g_kt_frame.reset();
 		// kt (#942): this frame's parts of logic are counted only when its lines will tell them
