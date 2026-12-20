@@ -2,6 +2,7 @@
 #include "xrSheduler.h"
 #include "xr_object.h"
 #include "IGame_Level.h"
+#include <typeinfo>
 
 #include "../xrCore/profiler.h"
 
@@ -328,6 +329,59 @@ void CSheduler::Pop()
 int SchedulerBatchSize = 256;
 BOOL SchedulerLog = FALSE;
 extern ENGINE_API IGame_Level* g_pGameLevel;
+// kt (#791, #1123): one scheduled object's update into the frame's columns and top and the minute's tally. Names are
+// made only for an object new to the minute or among the frame's dearest; the rest is a typeid and a few adds.
+static void kt_sched_count(ISheduled* object, u64 ticks, bool minute)
+{
+	KtFrameCost& C = g_kt_frame;
+	const float ms = float(double(ticks) * 1000.0 / double(CPU::qpc_freq));
+	const float lua_ms = C.sched_cur_lua_ms;
+	LPCSTR cls = typeid(*object).name();
+	C.sched_add(cls, ms);
+	CObject* O = dynamic_cast<CObject*>(object);
+	string128 what;
+	what[0] = 0;
+	auto name = [&]() {
+		if (what[0]) return;
+		LPCSTR c = strncmp(cls, "class ", 6) ? cls : cls + 6;
+		if (O)
+			xr_sprintf(what, "%s:%s/%s", c, O->cNameSect().c_str(), O->cName().c_str());
+		else
+			xr_sprintf(what, "%s:%s", c, object->shedule_Name().c_str());
+		for (char* p = what; *p; p++)
+			if (*p == ',' || *p == ';' || *p == ' ' || *p == '\n' || *p == '\r') *p = '_';
+	};
+	if (ms > C.sched_worst_ms)
+	{
+		name();
+		C.worst(ms, C.sched_worst_ms, C.sched_worst, sizeof(C.sched_worst), what);
+	}
+	if (C.sched_top_wants(ms))
+	{
+		name();
+		C.sched_top_add(ms, lua_ms, what);
+	}
+	if (!minute) return;
+	KtSchedTally& M = g_kt_sched_tally;
+	M.all_t += ticks;
+	KtSchedTally::Slot* x = M.find(object, O ? O->ID() : 0);
+	if (!x)
+	{
+		M.rest_t += ticks;
+		return;
+	}
+	if (!x->name[0])
+	{
+		name();
+		strncpy_s(x->name, sizeof(x->name), what, _TRUNCATE);
+		M.objects_n++;
+	}
+	x->n++;
+	x->t += ticks;
+	if (ticks > x->max_t) x->max_t = ticks;
+	if (lua_ms > 0.f) x->lua_t += u64(double(lua_ms) * double(CPU::qpc_freq) / 1000.0);
+}
+
 void CSheduler::ProcessStep()
 {
 	// Normal priority
@@ -368,6 +422,11 @@ void CSheduler::ProcessStep()
 	static xr_vector<Item> ItemsProcessed;
 	ItemsProcessed.clear();
 	int i = 0;
+	// kt (#791, #1123): whose updates this step went on - the journal's sched_* columns, the long frames' and the
+	// minute's [kt sched] lines; the binders count their Lua only inside this loop
+	const bool kt_on = g_kt_frame.sched_on();
+	const bool kt_minute = kt_on && g_kt_frame.sched_minute_on();
+	if (kt_on) g_kt_frame.sched_step_thread = GetCurrentThreadId();
 	{
 		for (i = 0; i < ItemsBatch.size(); ++i)
 		{
@@ -397,7 +456,17 @@ void CSheduler::ProcessStep()
 			u32 dwUpdate = dwMin + iFloor(float(dwMax - dwMin) * scale);
 			clamp(dwUpdate, u32(_max(dwMin, u32(20))), dwMax);
 
+			u64 kt_start = 0;
+			if (kt_on)
+			{
+				g_kt_frame.sched_cur_lua_ms = 0.f;
+				kt_start = CPU::QPC();
+			}
+
 			T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(_max(u32(T.Object->shedule.t_max), u32(1000)))));
+
+			if (kt_on)
+				kt_sched_count(T.Object, CPU::QPC() - kt_start, kt_minute);
 
 			// Fill item structure
 			Item TNext;
@@ -410,6 +479,7 @@ void CSheduler::ProcessStep()
 			m_current_step_obj = NULL;
 		}
 	}
+	g_kt_frame.sched_step_thread = 0;
 
 	if (SchedulerLog)
 		Msg("Sheduler: cycles_start[%llu] cycles_limit[%llu] qpc_freq[%llu] Target[%f] psShedulerReaction[%f] NewTarget[%f] ItemsCount[%d] ItemsBatch[%d], ItemsActuallyProcessed [%d]",
@@ -483,7 +553,13 @@ void CSheduler::UpdateInit()
 	R_ASSERT(Device.Statistic);
 	// Initialize
 	Device.Statistic->Sheduler.Begin();
-	internal_Registration();
+	{
+		// kt (#791): the registration queue's share of gt_sheduler (the journal's sched_reg)
+		const bool kt_on = g_kt_frame.sched_on();
+		const u64 kt_start = kt_on ? CPU::QPC() : 0;
+		internal_Registration();
+		if (kt_on) g_kt_frame.sched_reg_ms += float(double(CPU::QPC() - kt_start) * 1000.0 / double(CPU::qpc_freq));
+	}
 }
 
 void CSheduler::UpdateRT()
@@ -491,6 +567,14 @@ void CSheduler::UpdateRT()
 	PROF_EVENT(PROF_CAT(GameLogic));
 
 	// Realtime priority
+	// kt (#791): the realtime objects (the actor) and their binders' scripts, apart from the scheduled ones
+	const bool kt_on = g_kt_frame.sched_on();
+	u64 kt_start = 0;
+	if (kt_on)
+	{
+		kt_start = CPU::QPC();
+		g_kt_frame.sched_rt_thread = GetCurrentThreadId();
+	}
 	m_processing_nowRT = true;
 	u32 dwTime = Device.dwTimeGlobal;
 	for (u32 it = 0; it < ItemsRT.size(); it++)
@@ -512,6 +596,11 @@ void CSheduler::UpdateRT()
 		T.dwTimeOfLastExecute = dwTime;
 	}
 	m_processing_nowRT = false;
+	if (kt_on)
+	{
+		g_kt_frame.sched_rt_thread = 0;
+		g_kt_frame.rt_ms += float(double(CPU::QPC() - kt_start) * 1000.0 / double(CPU::qpc_freq));
+	}
 }
 
 void CSheduler::UpdateDeferred()
@@ -536,7 +625,13 @@ void CSheduler::UpdateFinalize()
 	Device.Statistic->fShedulerLoad = psShedulerCurrent;
 
 	// Finalize
-	internal_Registration();
+	{
+		// kt (#791): the registration queue's share of gt_sheduler (the journal's sched_reg)
+		const bool kt_on = g_kt_frame.sched_on();
+		const u64 kt_start = kt_on ? CPU::QPC() : 0;
+		internal_Registration();
+		if (kt_on) g_kt_frame.sched_reg_ms += float(double(CPU::QPC() - kt_start) * 1000.0 / double(CPU::qpc_freq));
+	}
 	Device.Statistic->Sheduler.End();
 }
 

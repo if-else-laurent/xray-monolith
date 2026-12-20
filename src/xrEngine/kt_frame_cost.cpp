@@ -48,6 +48,50 @@ void KtTally::top(char* out, size_t size, u32 top_n, u32 frames) const
 		_snprintf_s(out + used, size - used, _TRUNCATE, "%sthe rest %.2f x%.1f", used ? ", " : "", double(rest_t) * ms, double(rest_n) * per);
 }
 
+ENGINE_API KtSchedTally g_kt_sched_tally; // kt (#1123)
+
+void KtSchedTally::top(char* out, size_t size, u32 top_n) const
+{
+	out[0] = 0;
+	const Slot* best[16];
+	u32 n = 0;
+	if (top_n > 16) top_n = 16;
+	for (u32 i = 0; i < slots; i++)
+	{
+		const Slot* x = &s[i];
+		if (!x->key || !x->n) continue;
+		u32 at;
+		if (n < top_n)
+			at = n++;
+		else if (!top_n || x->t <= best[top_n - 1]->t)
+			continue;
+		else
+			at = top_n - 1;
+		while (at > 0 && best[at - 1]->t < x->t)
+		{
+			best[at] = best[at - 1];
+			at--;
+		}
+		best[at] = x;
+	}
+	const double ms = 1000.0 / double(CPU::qpc_freq);
+	size_t used = 0;
+	for (u32 i = 0; i < n && used + 1 < size; i++)
+	{
+		const Slot& x = *best[i];
+		int w = _snprintf_s(out + used, size - used, _TRUNCATE, "%s%s %.1f x%u max %.1f", i ? "; " : "", x.name[0] ? x.name : "?",
+		                    double(x.t) * ms, x.n, double(x.max_t) * ms);
+		if (w >= 0 && x.lua_t)
+		{
+			used += size_t(w);
+			w = _snprintf_s(out + used, size - used, _TRUNCATE, " lua %.1f", double(x.lua_t) * ms);
+		}
+		if (w < 0) break;
+		used += size_t(w);
+	}
+	if (rest_t && used + 1 < size)
+		_snprintf_s(out + used, size - used, _TRUNCATE, "%sthe rest (table full) %.1f", used ? "; " : "", double(rest_t) * ms);
+}
 
 // kt (#685): the frame journal. The player sees 70-80 fps on the counter and still feels the game stutter: an average
 // hides single long frames and uneven ones. So every frame of a level is a line: its start-to-start time, the time
@@ -344,6 +388,17 @@ ENGINE_API void kt_journal_frame(float frame_ms, bool paused, bool menu, bool lo
 		}
 	}
 	line += '\n';
+	// kt (#1123): a frame whose scheduled objects took 20 ms or more - its dearest ones on a line of their own
+	if (C.sched_top_used && C.sched_ms >= 20.f)
+	{
+		string1024 top;
+		C.sched_top_print(top, sizeof(top));
+		line += "# sched ";
+		xr_sprintf(b, "%u: %.1f ms x%u: ", Device.dwFrame, C.sched_ms, C.sched_n);
+		line += b;
+		for (const char* c = top; *c; c++) line += (*c == '\n' || *c == '\r') ? ' ' : *c;
+		line += '\n';
+	}
 	kt_journal.front += line;
 }
 

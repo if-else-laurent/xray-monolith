@@ -216,7 +216,25 @@ void CScriptBinder::shedule_Update(u32 time_delta)
 	{
 		try
 		{
+			// kt (#791, #1123): the scripts' share of the scheduler's update (the journal's sched_lua, and the object's
+			// own in the [kt sched] lines) and of the realtime objects' (rt_lua: the actor's binder); a call from
+			// anywhere else is not counted
+			float* kt_slot = nullptr;
+			bool kt_step = false;
+			if (g_kt_frame.sched_on())
+			{
+				const DWORD me = GetCurrentThreadId();
+				kt_step = g_kt_frame.sched_step_thread == me;
+				kt_slot = kt_step ? &g_kt_frame.sched_lua_ms : g_kt_frame.sched_rt_thread == me ? &g_kt_frame.rt_lua_ms : nullptr;
+			}
+			const u64 kt_start = kt_slot ? CPU::QPC() : 0;
 			m_object->shedule_Update(time_delta);
+			if (kt_slot)
+			{
+				const float kt_ms = float(double(CPU::QPC() - kt_start) * 1000.0 / double(CPU::qpc_freq));
+				*kt_slot += kt_ms;
+				if (kt_step) g_kt_frame.sched_cur_lua_ms += kt_ms;
+			}
 		}
 		catch (...)
 		{

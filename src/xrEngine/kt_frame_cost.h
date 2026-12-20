@@ -88,6 +88,51 @@ struct ENGINE_API KtFrameCost
 		sched_class_ms[sched_slots - 1] += t;
 		sched_class_n[sched_slots - 1]++;
 	}
+	// kt (#1123): the frame's dearest scheduled objects ("class section/name", their ms and their binder's Lua ms inside),
+	// dearest first, for the long frames' [kt sched] line and the journal's "# sched" line; and the binder's Lua ms of
+	// the object being updated now (CScriptBinder::shedule_Update adds to it inside ProcessStep's loop). Same thread
+	// and the same hand-over as the sched_* above.
+	enum { sched_top_n = 5 };
+	struct SchedTop
+	{
+		float ms, lua_ms;
+		char what[96];
+	};
+	SchedTop sched_top[sched_top_n];
+	u32 sched_top_used;
+	float sched_cur_lua_ms;
+	// the scheduler's columns, the long frames' and the minute's lines count when the journal or the long-frame lines
+	// are on (-kt_frame_journal 1, -kt_debug, or -kt_frame_log <ms> - the world's keys make it 50)
+	bool sched_on() const { return main_thread && (journal || log_ms > 0.f); }
+	bool sched_minute_on() const { return main_thread && log_ms > 0.f && perf_s > 0.f; }
+	// a scheduled object's update into the frame's top (cheap when it is not among them: one compare)
+	bool sched_top_wants(float t) const { return sched_top_used < sched_top_n || t > sched_top[sched_top_n - 1].ms; }
+	void sched_top_add(float t, float lua_t, LPCSTR what)
+	{
+		u32 at = sched_top_used < sched_top_n ? sched_top_used++ : sched_top_n - 1;
+		while (at > 0 && sched_top[at - 1].ms < t)
+		{
+			sched_top[at] = sched_top[at - 1];
+			at--;
+		}
+		sched_top[at].ms = t;
+		sched_top[at].lua_ms = lua_t;
+		strncpy_s(sched_top[at].what, sizeof(sched_top[at].what), what ? what : "?", _TRUNCATE);
+	}
+	// "what ms (lua ms); ..." of the frame's top, into out
+	void sched_top_print(char* out, size_t size) const
+	{
+		out[0] = 0;
+		size_t used = 0;
+		for (u32 i = 0; i < sched_top_used && used + 1 < size; i++)
+		{
+			const SchedTop& x = sched_top[i];
+			int w = x.lua_ms >= 0.05f ? _snprintf_s(out + used, size - used, _TRUNCATE, "%s%s %.1f (lua %.1f)", i ? "; " : "", x.what, x.ms, x.lua_ms)
+			                          : _snprintf_s(out + used, size - used, _TRUNCATE, "%s%s %.1f", i ? "; " : "", x.what, x.ms);
+			if (w < 0) break;
+			used += size_t(w);
+		}
+	}
 	// kt (#770): what `logic` went on - the dearest pureFrame of seqFrame (its class) and the dearest window of the UI
 	// that updated this frame (class and window name: the inventory, a script's dialog), main thread only
 	float frame_worst_ms, ui_worst_ms;
@@ -128,6 +173,8 @@ struct ENGINE_API KtFrameCost
 		ZeroMemory(sched_class, sizeof(sched_class));
 		ZeroMemory(sched_class_ms, sizeof(sched_class_ms));
 		ZeroMemory(sched_class_n, sizeof(sched_class_n));
+		sched_top_used = 0;
+		sched_cur_lua_ms = 0.f;
 		shader_worst_ms = texture_worst_ms = model_worst_ms = frame_worst_ms = ui_worst_ms = 0.f;
 		shader_worst[0] = texture_worst[0] = model_worst[0] = frame_worst[0] = ui_worst[0] = 0;
 		zones_reset();
@@ -242,6 +289,57 @@ struct ENGINE_API KtTally
 	void top(char* out, size_t size, u32 top_n, u32 frames) const;
 };
 extern ENGINE_API KtTally g_kt_tally_frame, g_kt_tally_objects, g_kt_tally_lua;
+
+// kt (#1123): the scheduled objects (CSheduler::ProcessStep) summed over the minute of the [kt perf] line, for its
+// [kt sched] top 10 - each object on its own (keyed by its pointer and ID, so another object born at a freed address
+// is a new one): total ms, updates, the longest one, its binder's Lua ms inside. Written by the scheduler's thread
+// (the game thread with mt_Scheduler) between its start and the main thread's wait, read and cleared on the main
+// thread after the wait, like the journal's sched_* columns. Open addressing; a full table sums the rest apart.
+struct ENGINE_API KtSchedTally
+{
+	enum { slots = 2048, probes = 32 };
+	struct Slot
+	{
+		const void* key;
+		u32 id;
+		u32 n;
+		u64 t, lua_t, max_t;
+		char name[96];
+	};
+	Slot s[slots];
+	u32 used, objects_n;
+	u64 all_t, rest_t;
+	KtSchedTally() { clear(); }
+	void clear()
+	{
+		ZeroMemory(s, sizeof(s));
+		used = objects_n = 0;
+		all_t = rest_t = 0;
+	}
+	// the slot of the object, made with an empty name when new (the caller names it), null when full
+	Slot* find(const void* key, u32 id)
+	{
+		const u32 h = u32((size_t(key) >> 4) * 2654435761u) ^ (id * 40503u);
+		for (u32 i = 0; i < probes; i++)
+		{
+			Slot& x = s[(h + i) % slots];
+			if (x.key == key && x.id == id) return &x;
+			if (!x.key)
+			{
+				if (used >= slots * 3 / 4) return nullptr;
+				used++;
+				x.key = key;
+				x.id = id;
+				x.name[0] = 0;
+				return &x;
+			}
+		}
+		return nullptr;
+	}
+	// "name ms xN max ms lua ms; ..." of the dearest `top` (ms summed over the window), into out
+	void top(char* out, size_t size, u32 top_n) const;
+};
+extern ENGINE_API KtSchedTally g_kt_sched_tally;
 
 // kt (#942): a part of `logic` (KtFrameCost::Zone), main thread only
 struct KtZoneScope

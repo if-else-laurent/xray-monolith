@@ -459,6 +459,15 @@ void CRenderDevice::on_idle()
 				one.print(text, sizeof(text), 1.0);
 				Msg("* [kt logic] %u: %s", dwFrame, text);
 			}
+			// kt (#1123): the frame's dearest scheduled objects (class:section/name ms, their binder's Lua inside)
+			if (C.sched_top_used)
+			{
+				string1024 text;
+				C.sched_top_print(text, sizeof(text));
+				Msg("* [kt sched] %u: sheduler %.0f ms, %u objects %.0f ms (lua %.0f), registration %.0f, realtime %.0f (lua %.0f); dearest: %s",
+				    dwFrame, C.gt_ms[KtFrameCost::gt_sheduler], C.sched_n, C.sched_ms, C.sched_lua_ms, C.sched_reg_ms, C.rt_ms,
+				    C.rt_lua_ms, text);
+			}
 		}
 		// kt (#521, #328, #112, #292): all frames, not only the long ones, summed and told every perf_s seconds -
 		// how a long play slows down, and what the main thread waits for in `wait` (the game thread by its parts)
@@ -477,6 +486,7 @@ void CRenderDevice::on_idle()
 				g_kt_tally_frame.clear();
 				g_kt_tally_objects.clear();
 				g_kt_tally_lua.clear();
+				g_kt_sched_tally.clear(); // kt (#1123)
 				frames = over33 = over50 = gc_steps = 0;
 				sum = worst = logic = render = wait = 0.f;
 				ZeroMemory(gt, sizeof(gt));
@@ -519,6 +529,16 @@ void CRenderDevice::on_idle()
 					Msg("* [kt logic] top objects: %s", text);
 					g_kt_tally_lua.top(text, sizeof(text), 10, frames);
 					Msg("* [kt logic] top lua: %s", text);
+				}
+				{
+					// kt (#1123): the minute's dearest scheduled objects, each on its own: class:section/name, ms summed
+					// over the minute, updates, the longest one, its binder's Lua inside
+					const KtSchedTally& M = g_kt_sched_tally;
+					const double tick_ms = 1000.0 / double(CPU::qpc_freq);
+					char text[3072]; // the log's line is 4096 at most: a longer one is dropped whole
+					M.top(text, sizeof(text), 10);
+					Msg("* [kt sched] %u min: %.0f ms of %u objects in %.0f s; top 10: %s", dwTimeContinual / 60000,
+					    double(M.all_t) * tick_ms, M.objects_n, secs, text[0] ? text : "-");
 				}
 				started = false;
 			}
