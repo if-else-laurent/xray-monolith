@@ -14,6 +14,7 @@
 
 #include "../xrRenderDX10/3DFluid/dx103DFluidManager.h"
 #include "../xrRenderDX10/dx10GpuTimeline.h"
+#include "../../xrEngine/IGame_Level.h" // kt (#1048, #744): KtShaderScope
 #include "../xrRender/ShaderResourceTraits.h"
 
 #include "../../xrCore/profiler.h"
@@ -1368,6 +1369,7 @@ HRESULT CRender::shader_compile(
 	DWORD Flags,
 	void*& result)
 {
+	KtShaderScope kt_shader(name); // kt (#1048, #744): a shader made in this frame - the journal's shaders, shader_ms, shader_what
 	D3D_SHADER_MACRO defines [128];
 	int def_it = 0;
 	char c_smapsize [32];

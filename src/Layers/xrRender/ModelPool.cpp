@@ -16,6 +16,7 @@ static thread_local BOOL t_allow_children_duplicate = TRUE;
 
 #ifndef _EDITOR
 #include "../../xrEngine/IGame_Persistent.h"
+#include "../../xrEngine/IGame_Level.h" // kt (#1048, #747): KtNamedScope, g_kt_frame
 #include "../../xrEngine/fmesh.h"
 #include "fhierrarhyvisual.h"
 #include "SkeletonAnimated.h"
@@ -114,6 +115,9 @@ dxRender_Visual* CModelPool::Instance_Duplicate(dxRender_Visual* V)
 
 dxRender_Visual* CModelPool::Instance_Load(const char* N, BOOL allow_register, bool assert)
 {
+	// kt (#1048, #747, Anomaly/GAMMA/Monolith): a model read on the main thread - the frame journal's models column
+	// and model_what (the dearest of the frame by name); off the main thread or without the stages counting, nothing
+	KtNamedScope kt_cost(KtFrameCost::models, N, g_kt_frame.model_worst_ms, g_kt_frame.model_worst, sizeof(g_kt_frame.model_worst));
 	dxRender_Visual* V;
 	string_path fn;
 	string_path name;
