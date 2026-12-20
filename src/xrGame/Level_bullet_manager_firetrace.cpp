@@ -190,7 +190,7 @@ namespace
 	u32 kt_impact_ring_next = 0;
 
 	// true when the particles of this hit are to be skipped; otherwise the hit is remembered
-	bool kt_impact_merged(const Fvector& pos, const void* pair)
+	bool impact_ps_merged(const Fvector& pos, const void* pair)
 	{
 		if (g_kt_impact_merge_r <= 0.f || g_kt_impact_merge_t <= 0.f || !pair)
 			return false;
@@ -282,7 +282,7 @@ void CBulletManager::FireShotmark(SBullet* bullet, const Fvector& vDir, const Fv
 		pos.k.normalize(particle_dir);
 		Fvector::generate_orthonormal_basis(pos.k, pos.j, pos.i);
 		pos.c.set(vEnd);
-		if (ps_name && ShowMark && !kt_impact_merged(vEnd, mtl_pair))
+		if (ps_name && ShowMark && !impact_ps_merged(vEnd, mtl_pair))
 		{
 			//отыграть партиклы попадания в материал
 			intrusive_ptr<CParticlesObject> ps = Particles::Details::Create(ps_name,TRUE);
