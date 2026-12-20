@@ -210,6 +210,10 @@ void CRenderDevice::PreCache(u32 amount, bool b_draw_loadscreen, bool b_wait_use
 int g_svDedicateServerUpdateReate = 100;
 
 ENGINE_API xr_list<LOADING_EVENT> g_loading_events;
+// kt (#788): this frame ran a loading event (a level's start or change, a save's load) or was a precache frame - the
+// frame journal writes it as load: the queue is empty again by the time the journal tells the frame, so a 14-22 s
+// change of level went as play into the game's lows
+static bool kt_frame_loaded = false;
 
 extern bool IsMainMenuActive(); //ECO_RENDER add
 
@@ -583,7 +587,8 @@ void CRenderDevice::on_idle()
 		}
 		// kt (#1123): a level's loading starts the minute's tally of scheduled objects anew (pointers of the old level)
 		if ((!g_loading_events.empty() || !g_pGameLevel) && (g_kt_sched_tally.used || g_kt_sched_tally.all_t)) g_kt_sched_tally.clear();
-		kt_journal_frame(frame_ms, Device.Paused() != FALSE, IsMainMenuActive(), !g_loading_events.empty());
+		kt_journal_frame(frame_ms, Device.Paused() != FALSE, IsMainMenuActive(), !g_loading_events.empty() || kt_frame_loaded);
+		kt_frame_loaded = Device.dwPrecacheFrame != 0; // kt (#788): the frame about to run precaches - set before it runs
 		g_kt_frame.reset();
 		// kt (#942): this frame's parts of logic are counted only when its lines will tell them
 		g_kt_frame.zones_frame = g_kt_frame.zones && g_kt_frame.log_ms > 0.f && g_pGameLevel && g_loading_events.empty();
@@ -621,6 +626,7 @@ void CRenderDevice::on_idle()
 	{
 		// Loads lower the perf hub's gate, so the hub skips the frames they span
 		frame_record_on = false;
+		kt_frame_loaded = true; // kt (#788): the frame journal's load
 		{
 			PROF_EVENT("Loading...", PROF_CAT(UI));
 			if (g_loading_events.front()())
