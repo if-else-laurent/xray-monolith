@@ -38,6 +38,7 @@ void XRay::Engine::PreRenderThread()
 {
 	PROF_THREAD("Secondary Task 1");
 	task_stamp stamp(CRenderDevice::FrameRecord::task_pre_render);
+	KtTaskScope kt_cost(KtFrameCost::tk_pre); // kt (#880)
 
 	if (g_pGamePersistent && g_pGamePersistent->pEnvironment && g_pGamePersistent->pEnvironment->eff_Rain)
 	{
@@ -56,6 +57,7 @@ void XRay::Engine::PreRenderPostTransformsThread()
 {
     PROF_THREAD("Secondary Task 1.1");
     task_stamp stamp(CRenderDevice::FrameRecord::task_parallel_render);
+    KtTaskScope kt_cost(KtFrameCost::tk_post); // kt (#880)
     {
         PROF_EVENT("seqParallelRender", PROF_CAT(Rendering));
         for (auto& it : Device.seqParallelRender)
@@ -75,6 +77,7 @@ void XRay::Engine::CalculateBonesThread()
 {
 	PROF_THREAD("Secondary Task 3");
 	task_stamp stamp(CRenderDevice::FrameRecord::task_bones);
+	KtTaskScope kt_cost(KtFrameCost::tk_bones); // kt (#880)
 
 	PROF_EVENT("CalculateBones", PROF_CAT(Animation));
 
@@ -216,8 +219,11 @@ void XRay::Engine::GameThread()
         {
             PROF_EVENT("LuaGC step", PROF_CAT(Script));
             Device.LuaGCCount++;
+            const int gc = Device.LuaGC();
+            if (gc == 2) // kt (#762): the collector owes no work and no cycle is on - do not start one early
+                break;
             g_kt_frame.gt_gc_steps++;
-            if (Device.LuaGC() == 1) // 1 informs that GC cycle is complete
+            if (gc == 1) // 1 informs that GC cycle is complete
             {
                 g_kt_frame.mark(KtFrameCost::m_gc_cycle); // kt (#685): the frame journal
                 Device.LuaGCDone = true;

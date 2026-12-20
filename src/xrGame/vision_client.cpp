@@ -10,6 +10,7 @@
 #include "vision_client.h"
 #include "entity.h"
 #include "visual_memory_manager.h"
+#include "../xrEngine/IGame_Level.h" // kt (#880): KtTaskScope
 
 IC const CEntity& vision_client::object() const
 {
@@ -69,6 +70,7 @@ void vision_client::eye_pp_s2()
 	Device.secondary_tasks.run([=]()
 	{
 		if (this_thread_id != GetCurrentThreadId()) { PROF_THREAD("X-Ray PPL Thread") }
+		KtTaskScope kt_cost(KtFrameCost::tk_vision); // kt (#880)
 		feel_vision_update(m_position, float(dwDT) / 1000.f, visual().transparency_threshold());
 	});
 

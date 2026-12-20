@@ -16,6 +16,22 @@ extern ENGINE_API u32 g_kt_destroy_per_frame;
 // kt (#772): the destroy queue goes in a frame until so many ms are spent, a batch at least (0 - no time limit)
 extern ENGINE_API float g_kt_destroy_budget_ms;
 
+// kt (#771): where a departing object's time goes. -kt_destroy_parts (console kt_destroy_parts 1): the destroy queue
+// times its parts and CGameObject::net_Destroy its own, by section too; once the queue is empty after at least 64
+// objects one '[kt destroy parts]' line and the dearest sections go to the log. Off - one bool read per object.
+struct KtDestroyParts
+{
+	int on;
+	u32 n;
+	// the destroy queue (ms)
+	float relcase, sound, callbacks, hud, net_destroy, free;
+	// inside CGameObject::net_Destroy (ms): the script functor _G.CGameObject_NetDestroy, the inherited chain
+	// (physics, inventory, CObject), unregister and level lists, the script binder's net_destroy, the lua object
+	float g_functor, g_inherited, g_level, g_binder, g_lua;
+	u32 relcase_callbacks, live; // at the last batch: relcase callbacks registered, live objects
+};
+extern ENGINE_API KtDestroyParts g_kt_destroy_parts;
+
 class ENGINE_API CObjectList
 {
 private:

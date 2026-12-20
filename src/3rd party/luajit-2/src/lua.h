@@ -226,6 +226,9 @@ LUA_API int  (lua_status) (lua_State *L);
 #define LUA_GCSTEP		5
 #define LUA_GCSETPAUSE		6
 #define LUA_GCSETSTEPMUL	7
+/* kt (Anomaly/GAMMA/Monolith, #762): the collector's state (GCSpause 0 .. GCSfinalize 5), plus 16 while the
+** heap is under the threshold - the engine steps the collector only when it is owed work or a cycle is on. */
+#define LUA_GCKTSTATE		100
 
 LUA_API int (lua_gc) (lua_State *L, int what, int data);
 

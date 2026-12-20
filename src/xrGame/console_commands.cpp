@@ -94,6 +94,8 @@ extern int psLua_ParallelGCStep;
 extern int psLua_ParallelGC_CallAmount;
 extern BOOL psLua_ParallelGC_debug;
 extern BOOL psLua_ParallelGC;
+extern BOOL psLua_GCPace; // kt (#762)
+extern int psLua_UdataSample; // kt (#762)
 extern BOOL lua_debug;
 BOOL lua_busy_hands_debug = TRUE;
 
@@ -2823,6 +2825,8 @@ void CCC_RegisterCommands()
 	// luabind's userdata by class, a [kt wrap] report a minute
 	CMD4(CCC_Integer, "lua_wrap_cache", &::luabind::detail::g_kt_instance_cache, 0, 1);
 	CMD4(CCC_Integer, "lua_wrap_stats", &::luabind::detail::g_kt_push_stats, 0, 1);
+	CMD4(CCC_Integer, "lua_gc_pace", &psLua_GCPace, 0, 1); // kt (#762): Lua GC cycles no earlier than its threshold
+	CMD4(CCC_Integer, "lua_udata_sample", &psLua_UdataSample, 0, 1000000); // kt (#762): where userdata are made, [kt udata] lines
 
 	CMD4(CCC_Integer, "lua_debug", &lua_debug, 0, 1);
 	CMD4(CCC_Integer, "lua_use_functor_cache", &lua_use_functor_cache, 0, 1);

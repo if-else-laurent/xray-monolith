@@ -141,6 +141,19 @@ struct ENGINE_API KtFrameCost
 	// that updated this frame (class and window name: the inventory, a script's dialog), main thread only
 	float frame_worst_ms, ui_worst_ms;
 	string128 frame_worst, ui_worst;
+	// kt (#880): the tasks of Device.secondary_tasks besides the game thread - the main thread's `wait` waits for all
+	// of them (14.12, Yanov: 600 ms of `wait` a frame with the game thread's parts at 3-8). pre: PreRenderThread
+	// (rain, particles), post: seqParallelRender (details, HOM), bones: CalculateBonesThread, vision: the monsters'
+	// and stalkers' feel_vision_update (one task each). From any thread, so atomics, in microseconds.
+	enum Task { tk_pre, tk_post, tk_bones, tk_vision, task_count };
+	volatile LONG task_us[task_count], task_n[task_count], task_max_us[task_count];
+	void task_add(Task t, LONG us)
+	{
+		InterlockedExchangeAdd(&task_us[t], us);
+		InterlockedIncrement(&task_n[t]);
+		for (LONG m = task_max_us[t]; us > m; m = task_max_us[t])
+			if (InterlockedCompareExchange(&task_max_us[t], us, m) == m) break;
+	}
 	void worst(float ms, float& worst_ms, char* name, size_t size, LPCSTR what)
 	{
 		if (ms <= worst_ms) return;
@@ -183,6 +196,7 @@ struct ENGINE_API KtFrameCost
 		shader_worst_ms = texture_worst_ms = model_worst_ms = frame_worst_ms = ui_worst_ms = 0.f;
 		shader_worst[0] = texture_worst[0] = model_worst[0] = frame_worst[0] = ui_worst[0] = 0;
 		zones_reset();
+		for (int t = 0; t < task_count; t++) task_us[t] = task_n[t] = task_max_us[t] = 0;
 	}
 	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), shader_n(0), shader_us(0), perf_s(60.f), journal(false), zones(true), zones_frame(false) { note[0] = 0; sched_step_thread = sched_rt_thread = 0; reset(); }
 	float perf_s; // -kt_perf_log <s>: the [kt perf] line of all frames every so many seconds, 0 off
@@ -394,6 +408,22 @@ struct KtStalkerScope
 	~KtStalkerScope()
 	{
 		if (slot) *slot += timer.GetElapsed_sec() * 1000.f;
+	}
+};
+
+// kt (#880): a task of Device.secondary_tasks (KtFrameCost::Task), timed on whatever thread runs it
+struct KtTaskScope
+{
+	KtFrameCost::Task task;
+	bool on;
+	CTimer timer;
+	KtTaskScope(KtFrameCost::Task t) : task(t), on(g_kt_frame.counting())
+	{
+		if (on) timer.Start();
+	}
+	~KtTaskScope()
+	{
+		if (on) g_kt_frame.task_add(task, LONG(timer.GetElapsed_sec() * 1000000.f));
 	}
 };
 

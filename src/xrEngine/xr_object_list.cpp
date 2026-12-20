@@ -19,11 +19,56 @@ static bool kt_unloading = false; // kt (#383): Unload destroys what is left in 
 ENGINE_API u32 g_kt_relcase_batch = 64; // kt (#771), see xr_object_list.h
 ENGINE_API u32 g_kt_destroy_per_frame = 0;
 ENGINE_API float g_kt_destroy_budget_ms = 0.f;
+ENGINE_API KtDestroyParts g_kt_destroy_parts = {};
+
+// kt (#771): per section - objects and ms of net_Destroy + Destroy, for -kt_destroy_parts
+namespace
+{
+struct KtSectionCost
+{
+	u32 n;
+	float ms;
+};
+xr_map<shared_str, KtSectionCost> s_kt_destroy_sections;
+
+void kt_destroy_parts_flush(bool print)
+{
+	KtDestroyParts& p = g_kt_destroy_parts;
+	if (print && p.n >= 64)
+	{
+		const float total = p.relcase + p.sound + p.callbacks + p.hud + p.net_destroy + p.free;
+		Msg("* [kt destroy parts] %u objects %.1f ms (%.3f ms each): relcase %.1f (%u live), sound %.1f, callbacks %.1f (%u), "
+		    "hud %.1f, net_Destroy %.1f [functor %.1f, inherited %.1f, level %.1f, binder %.1f, lua %.1f, own class %.1f], free %.1f",
+		    p.n, total, total / p.n, p.relcase, p.live, p.sound, p.callbacks, p.relcase_callbacks, p.hud, p.net_destroy,
+		    p.g_functor, p.g_inherited, p.g_level, p.g_binder, p.g_lua,
+		    p.net_destroy - (p.g_functor + p.g_inherited + p.g_level + p.g_binder + p.g_lua), p.free);
+		xr_vector<std::pair<float, const shared_str*>> dear;
+		for (const auto& s : s_kt_destroy_sections)
+			dear.push_back({s.second.ms, &s.first});
+		std::sort(dear.begin(), dear.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+		string1024 line = "";
+		for (size_t i = 0; i < dear.size() && i < 8; ++i)
+		{
+			const KtSectionCost& c = s_kt_destroy_sections[*dear[i].second];
+			string128 one;
+			xr_sprintf(one, "%s %s x%u %.1f ms", i ? "," : "", dear[i].second->c_str(), c.n, c.ms);
+			xr_strcat(line, one);
+		}
+		Msg("* [kt destroy parts] dearest:%s (%u sections)", line, u32(s_kt_destroy_sections.size()));
+	}
+	const int on = p.on;
+	p = {};
+	p.on = on;
+	s_kt_destroy_sections.clear();
+}
+}
+
 static void kt_destroy_keys()
 {
 	static bool read = false;
 	if (read) return;
 	read = true;
+	if (strstr(Core.Params, "-kt_destroy_parts")) g_kt_destroy_parts.on = 1;
 	if (LPCSTR k = strstr(Core.Params, "-kt_relcase_batch ")) sscanf(k + 18, "%u", &g_kt_relcase_batch);
 	if (LPCSTR k = strstr(Core.Params, "-kt_destroy_per_frame ")) sscanf(k + 22, "%u", &g_kt_destroy_per_frame);
 	if (LPCSTR k = strstr(Core.Params, "-kt_destroy_budget ")) sscanf(k + 19, "%f", &g_kt_destroy_budget_ms);
@@ -431,6 +476,16 @@ void CObjectList::ProcessDestroyQueueImpl(Objects& queue, u32 cap, float budget_
             // visit, not visited once per departing object (11 thousand live x 2-3 thousand departing was 1.2-2.2 s
             // in a frame). The departing ones of a batch are still live here and are told of one another, the
             // first to go included (it was not told of those after it: it had left the list).
+            KtDestroyParts& kp = g_kt_destroy_parts;
+            const bool kt_parts = kp.on != 0;
+            CTimer kt_part;
+            if (kt_parts)
+            {
+                kp.n += u32(end - begin);
+                kp.live = u32(objects_active.size() + objects_sleeping.size());
+                kp.relcase_callbacks = u32(m_relcase_callbacks.size());
+                kt_part.Start();
+            }
             {
                 PROF_EVENT("CObjectList::destroy_queue/relcase", PROF_CAT(GameLogic));
                 for (const auto oit : objects_active)
@@ -446,6 +501,14 @@ void CObjectList::ProcessDestroyQueueImpl(Objects& queue, u32 cap, float budget_
                 s_walk_ms = s_walk_ms * 0.8f + kt_step.GetElapsed_sec() * 1000.f * 0.2f;
                 kt_step.Start();
             }
+            // kt (#771): -kt_destroy_parts - the time of each part (KtDestroyParts)
+            auto kt_lap = [&](float& to)
+            {
+                if (!kt_parts) return;
+                to += kt_part.GetElapsed_sec() * 1000.f;
+                kt_part.Start();
+            };
+            kt_lap(kp.relcase);
 
             for (int it = end - 1; it >= begin; it--)
             {
@@ -453,6 +516,7 @@ void CObjectList::ProcessDestroyQueueImpl(Objects& queue, u32 cap, float budget_
 
                 if (Sound)
                     Sound->object_relcase(obj);
+                kt_lap(kp.sound);
 
                 auto It = m_relcase_callbacks.begin();
                 auto Ite = m_relcase_callbacks.end();
@@ -461,23 +525,45 @@ void CObjectList::ProcessDestroyQueueImpl(Objects& queue, u32 cap, float budget_
                     VERIFY(*(*It).m_ID == (It - m_relcase_callbacks.begin()));
                     (*It).m_Callback(obj);
                 }
+                kt_lap(kp.callbacks);
 
                 if (g_hud)
                     g_hud->net_Relcase(obj);
+                kt_lap(kp.hud);
 
 #ifdef DEBUG
                 if (debug_destroy)
                     Msg("Destroying object[%x][%x] [%d][%s] frame[%d]", fast_dynamic_cast<void*>(obj), obj, obj->ID(), *obj->cName(), Device.dwFrame);
 #endif // DEBUG
 
+                const shared_str kt_section = kt_parts ? obj->cNameSect() : shared_str();
                 obj->net_Destroy();
+                float kt_one = 0.f;
+                if (kt_parts)
+                {
+                    kt_one = kt_part.GetElapsed_sec() * 1000.f;
+                    kp.net_destroy += kt_one;
+                    kt_part.Start();
+                }
                 Destroy(obj);
+                if (kt_parts)
+                {
+                    const float freed = kt_part.GetElapsed_sec() * 1000.f;
+                    kp.free += freed;
+                    KtSectionCost& c = s_kt_destroy_sections[kt_section];
+                    ++c.n;
+                    c.ms += kt_one + freed;
+                    kt_part.Start();
+                }
             }
             if (budget_ms > 0.f)
                 s_obj_ms = s_obj_ms * 0.8f + kt_step.GetElapsed_sec() * 1000.f / float(end - begin) * 0.2f;
             end = begin;
         }
     }
+    // kt (#771): a burst of departures is over once the queue is empty - its parts go to the log
+    if (g_kt_destroy_parts.on && g_kt_destroy_parts.n && destroy_queue.empty() && force_destroy_queue.empty())
+        kt_destroy_parts_flush(true);
 }
 
 bool CObjectList::kt_destroy_now(CObject* O)
