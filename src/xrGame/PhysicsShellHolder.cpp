@@ -24,8 +24,8 @@
 #include "script_attachment_manager.h"
 #ifdef	DEBUG
 #include "../xrengine/objectdump.h"
-#include "../xrPhysics/kt_ph_ref.h" // kt (#1124)
 #endif
+#include "../xrPhysics/kt_ph_ref.h" // kt (#1124)
 CPhysicsShellHolder::CPhysicsShellHolder()
 {
 	init();
