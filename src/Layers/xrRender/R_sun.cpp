@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../xrEngine/IGame_Level.h" // kt (#794): g_kt_frame
 #include "../../xrEngine/igame_persistent.h"
 #include "../../xrEngine/irenderable.h"
 #include "FBasicVisual.h"
@@ -329,6 +330,7 @@ void CRender::render_sun_cascade(u32 cascade_ind)
                 bool bForward_Shadows = cascade.GMCascade.RGraph.mapStaticPasses[1][0].size() || cascade.GMCascade.RGraph.mapDynamicPasses[1][0].size() || cascade.GMCascade.RGraph.mapStaticSorted.Sorted.size() || cascade.GMCascade.RGraph.mapDynamicSorted.Sorted.size();
                 if (bDeffered_Shadows || bForward_Shadows)
                 {
+                    const u32 kt_calls_from = RCache.stat.calls; // kt (#794): the sun cascade's shadow map draw calls
     #if defined(USE_DX10) || defined(USE_DX11)
                     PIX_EVENT(SE_SUN_SMAP);
     #endif
@@ -359,6 +361,7 @@ void CRender::render_sun_cascade(u32 cascade_ind)
                         cascade.GMCascade.r_dsgraph_render_graph(1);			// normal level, secondary priority
                         cascade.GMCascade.r_dsgraph_render_sorted();			// strict-sorted geoms
                     }
+                    g_kt_frame.shadow_draws += RCache.stat.calls - kt_calls_from; // kt (#794)
                 }
             }
 

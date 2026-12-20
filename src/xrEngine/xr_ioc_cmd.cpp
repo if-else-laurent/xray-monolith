@@ -1211,6 +1211,8 @@ void CCC_Register()
 	// kt (#772 step 3): the priority core - one frame budget and the collections' shares (kt_priority.cpp)
 	void kt_priority_commands();
 	kt_priority_commands();
+	// kt (#771): 1 - the destroy queue's parts and dearest sections to the log after each burst (-kt_destroy_parts)
+	CMD4(CCC_Integer, "kt_destroy_parts", &g_kt_destroy_parts.on, 0, 1);
 	CMD1(CCC_SaveCFG, "cfg_save");
 	CMD1(CCC_LoadCFG, "cfg_load");
 	CMD1(CCC_DumpCVars, "dump_cvar");

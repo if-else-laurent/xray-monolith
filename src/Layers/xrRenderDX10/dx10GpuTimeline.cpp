@@ -30,6 +30,7 @@ SOFTWARE.
 #pragma hdrstop
 #include "dx10GpuTimeline.h"
 #include "../xrRender/HW.h"
+#include "../../xrEngine/IGame_Level.h" // kt (#1048, #745): g_kt_frame.gpu_ms
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <atomic>
@@ -659,6 +660,14 @@ namespace
 		}
 		const double span = double(last - first) * freq;
 		const double cpu_freq = 1000.0 / double(CPU::qpc_freq);
+		// kt (#1048, #745, Anomaly/GAMMA/Monolith): the frame journal's gpu / gpu_lag from upstream's own timestamps -
+		// the frame's GPU span, read some frames after it (the old D3D11 query ring of #745 is not ported). Filled only
+		// while the timeline records (r__gpu_timeline 1), and only when the render thread is the main thread (reset there)
+		if (g_kt_frame.journal && g_kt_frame.on_main())
+		{
+			g_kt_frame.gpu_ms = float(span);
+			g_kt_frame.gpu_lag = Device.dwFrame - s.frame;
+		}
 
 		latest.frame = s.frame;
 		latest.events.clear();

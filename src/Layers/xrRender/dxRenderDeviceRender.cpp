@@ -5,6 +5,7 @@
 #include "../../xrEngine/shader_bus.h"
 #if defined(USE_DX11)
 #include "../xrRenderDX10/dx10GpuTimeline.h"
+#include "../../xrEngine/IGame_Level.h" // kt (#794): g_kt_frame
 #endif
 
 // the $user$ name of a bus lane's texture or target, or of its float or uint buffer view
@@ -519,6 +520,11 @@ void dxRenderDeviceRender::End()
 	// Draw calls and polys this frame
 	PROF_TAG("draws", RCache.stat.calls);
 	PROF_TAG("polys", RCache.stat.polys);
+	// kt (#794): the frame journal's draws, tris and details - CBackend's stat is zeroed in OnFrameBegin, so this is
+	// the whole frame (shadows, the main view, the HUD, the UI); Present comes after
+	g_kt_frame.draws = RCache.stat.calls;
+	g_kt_frame.tris = RCache.stat.polys;
+	g_kt_frame.details_draws = RCache.stat.r.s_details.dips;
 	RCache.OnFrameEnd();
 	Memory.dbg_check();
 

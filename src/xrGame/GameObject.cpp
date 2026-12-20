@@ -222,11 +222,24 @@ void CGameObject::net_Destroy()
 
 	VERIFY(m_spawned);
 
+	// kt (#771): -kt_destroy_parts - the parts of a departing object's own net_Destroy (KtDestroyParts)
+	KtDestroyParts& kp = g_kt_destroy_parts;
+	const bool kt_parts = kp.on != 0;
+	CTimer kt_part;
+	auto kt_lap = [&](float& to)
+	{
+		if (!kt_parts) return;
+		to += kt_part.GetElapsed_sec() * 1000.f;
+		kt_part.Start();
+	};
+	if (kt_parts) kt_part.Start();
+
 	::luabind::functor<void> funct;
 	if (ai().script_engine().functor("_G.CGameObject_NetDestroy", funct))
 	{
 		funct(this->lua_game_object());
 	}
+	kt_lap(kp.g_functor);
 
 	if (m_anim_mov_ctrl)
 		destroy_anim_mov_ctrl();
@@ -244,6 +257,7 @@ void CGameObject::net_Destroy()
 
 	inherited::net_Destroy();
 	setReady(FALSE);
+	kt_lap(kp.g_inherited);
 
 	if (Level().IsDemoPlayStarted() && ID() == u16(-1))
 	{
@@ -264,10 +278,12 @@ void CGameObject::net_Destroy()
 	}
 
 	Level().RemoveObject_From_4CrPr(this);
+	kt_lap(kp.g_level);
 
 	//.	Parent									= 0;
 
 	CScriptBinder::net_Destroy();
+	kt_lap(kp.g_binder);
 
 	// kt (#305): the class id is reset after the binder's net_destroy, not before it: a script binder
 	// reading obj:clsid() there got -1 (db.del_obj never called del_stalker, db.OnlineStalkers only grew)
@@ -279,6 +295,7 @@ void CGameObject::net_Destroy()
 	if (m_lua_game_object)
 		::luabind::detail::drop_cached_instance(ai().script_engine().lua(), m_lua_game_object);
 	xr_delete(m_lua_game_object);
+	kt_lap(kp.g_lua);
 	m_spawned = false;
 }
 

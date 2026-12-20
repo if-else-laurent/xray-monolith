@@ -11,6 +11,7 @@ void fix_texture_name(LPSTR fn);
 
 #include "../../xrEngine/tntQAVI.h"
 #include "../../xrEngine/xrTheora_Surface.h"
+#include "../../xrEngine/IGame_Level.h" // kt (#900): KtNamedScope, g_kt_frame
 #include "../xrRender/gifPlayer.h"
 
 #include "../xrRender/dxRenderDeviceRender.h"
@@ -522,6 +523,10 @@ void CTexture::Load()
 	PROF_EVENT("CTexture::Load", PROF_CAT(Streaming));
 
 	if (flags.bLoaded || flags.bLoading) return;
+	// kt (#900, #747, Anomaly/GAMMA/Monolith): a texture read on the main thread - the frame journal's textures column
+	// and texture_what (the dearest of the frame by name). R4 builds this file, not xrRender/SH_Texture.cpp, so the
+	// DX11 counter lives here; off the main thread or without the stages counting it does nothing
+	KtNamedScope kt_cost(KtFrameCost::textures, cName.c_str(), g_kt_frame.texture_worst_ms, g_kt_frame.texture_worst, sizeof(g_kt_frame.texture_worst));
 	flags.bLoading = true;
 	flags.bLoaded = false;
 	desc_cache = 0;

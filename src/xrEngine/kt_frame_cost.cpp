@@ -177,9 +177,10 @@ void kt_journal_open()
 		return;
 	}
 	string4096 head;
-	xr_sprintf(head, "# kt frame journal 3 (#685, #744, #745, #747, #762, #771, #791, #770); started %04u-%02u-%02u %02u:%02u:%02u; keys %s\n"
+	xr_sprintf(head, "# kt frame journal 5 (#685, #744, #745, #747, #762, #771, #791, #770, #794, #880); started %04u-%02u-%02u %02u:%02u:%02u; keys %s\n"
 	                 "frame,t,dt,present_dt,logic,render,present,limit,wait,stream,server,spawn,spawn_n,offline_n,destroy_ms,destroy_n,models,textures,lua_gc,"
-	                 "gt_hud,gt_sound,gt_sheduler,gt_parallel,gt_alife,gt_script_gc,gt_mt,gt_gc,gc_steps,lua_mb,objects,lights_s,lights_u,gpu,gpu_lag,shaders,shader_ms,lua_kb,gc_max,x,y,z,state,marks,note,spawn_what,texture_what,model_what,shader_what,frame_what,ui_what,sched_n,sched_ms,sched_lua,sched_reg,sched_what,sched_classes,rt_ms,rt_lua,stalker_parts\n",
+	                 "gt_hud,gt_sound,gt_sheduler,gt_parallel,gt_alife,gt_script_gc,gt_mt,gt_gc,gc_steps,lua_mb,objects,lights_s,lights_u,gpu,gpu_lag,shaders,shader_ms,lua_kb,gc_max,x,y,z,state,marks,note,spawn_what,texture_what,model_what,shader_what,frame_what,ui_what,sched_n,sched_ms,sched_lua,sched_reg,sched_what,sched_classes,rt_ms,rt_lua,stalker_parts,draws,tris,details,shadow_draws,"
+	                 "task_pre,task_post,task_bones,task_vision,vision_n,task_max\n",
 	           t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, Core.Params);
 	fwrite(head, 1, xr_strlen(head), kt_journal.file);
 	fflush(kt_journal.file);
@@ -387,6 +388,20 @@ ENGINE_API void kt_journal_frame(float frame_ms, bool paused, bool menu, bool lo
 			first = false;
 		}
 	}
+	// kt (#794): what the renderer drew - draw calls, triangles, the grass's draw calls, the shadow maps' draw calls
+	xr_sprintf(b, ",%u,%u,%u,%u", C.draws, C.tris, C.details_draws, C.shadow_draws);
+	line += b;
+	// kt (#880): the other tasks the main thread's `wait` waits for, ms; the longest single one of them
+	line += ',';
+	LONG worst_us = 0;
+	for (int t = 0; t < KtFrameCost::task_count; t++)
+	{
+		kt_num(line, C.task_us[t] / 1000.f);
+		worst_us = _max(worst_us, LONG(C.task_max_us[t]));
+	}
+	kt_int(line, u32(C.task_n[KtFrameCost::tk_vision]));
+	xr_sprintf(b, "%.1f", worst_us / 1000.f);
+	line += b;
 	line += '\n';
 	// kt (#1123): a frame whose scheduled objects took 20 ms or more - its dearest ones on a line of their own
 	if (C.sched_top_used && C.sched_ms >= 20.f)

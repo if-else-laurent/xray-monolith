@@ -1178,6 +1178,9 @@ LUA_API int lua_gc(lua_State *L, int what, int data)
     res = (int)(g->gc.stepmul);
     g->gc.stepmul = (MSize)data;
     break;
+  case LUA_GCKTSTATE:  /* kt (#762) */
+    res = (int)g->gc.state + (g->gc.total < g->gc.threshold ? 16 : 0);
+    break;
   default:
     res = -1;  /* Invalid option. */
   }

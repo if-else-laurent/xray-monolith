@@ -210,6 +210,10 @@ void CRenderDevice::PreCache(u32 amount, bool b_draw_loadscreen, bool b_wait_use
 int g_svDedicateServerUpdateReate = 100;
 
 ENGINE_API xr_list<LOADING_EVENT> g_loading_events;
+// kt (#788): this frame ran a loading event (a level's start or change, a save's load) or was a precache frame - the
+// frame journal writes it as load: the queue is empty again by the time the journal tells the frame, so a 14-22 s
+// change of level went as play into the game's lows
+static bool kt_frame_loaded = false;
 
 extern bool IsMainMenuActive(); //ECO_RENDER add
 
@@ -443,13 +447,18 @@ void CRenderDevice::on_idle()
 			const KtFrameCost& C = g_kt_frame;
 			string256 worst = ""; // worst_spawn is up to 127 chars (#747): Debug's vsprintf_s would fail on 128
 			if (C.worst_spawn[0]) xr_sprintf(worst, ", dearest %s %.0f", C.worst_spawn, C.worst_spawn_ms);
-			Msg("* [kt frame] %u: %.0f ms - logic %.0f (stream %.0f, server %.0f, online %.0f x%u%s, offline %.0f x%u, models %.0f x%u, textures %.0f x%u, lua gc %.0f), render %.0f, wait %.0f (game thread: sheduler %.0f, parallel %.0f, alife %.0f, script gc %.0f, mt %.0f, gc %.0f x%u)",
+			Msg("* [kt frame] %u: %.0f ms - logic %.0f (stream %.0f, server %.0f, online %.0f x%u%s, offline %.0f x%u, models %.0f x%u, textures %.0f x%u, lua gc %.0f), render %.0f, wait %.0f (game thread: sheduler %.0f, parallel %.0f, alife %.0f, script gc %.0f, mt %.0f, gc %.0f x%u; tasks: pre %.0f, post %.0f, bones %.0f, vision %.0f x%u, longest %.0f)",
 			    dwFrame, frame_ms, C.ms[KtFrameCost::logic], C.ms[KtFrameCost::stream], C.ms[KtFrameCost::server],
 			    C.ms[KtFrameCost::spawn], C.n[KtFrameCost::spawn], worst, C.ms[KtFrameCost::destroy], C.destroy_objects,
 			    C.ms[KtFrameCost::models], C.n[KtFrameCost::models], C.ms[KtFrameCost::textures], C.n[KtFrameCost::textures],
 			    C.ms[KtFrameCost::lua_gc], C.ms[KtFrameCost::render], C.ms[KtFrameCost::wait],
 			    C.gt_ms[KtFrameCost::gt_sheduler], C.gt_ms[KtFrameCost::gt_parallel], C.gt_ms[KtFrameCost::gt_alife],
-			    C.gt_ms[KtFrameCost::gt_script_gc], C.gt_ms[KtFrameCost::gt_mt], C.gt_ms[KtFrameCost::gt_gc], C.gt_gc_steps);
+			    C.gt_ms[KtFrameCost::gt_script_gc], C.gt_ms[KtFrameCost::gt_mt], C.gt_ms[KtFrameCost::gt_gc], C.gt_gc_steps,
+			    C.task_us[KtFrameCost::tk_pre] / 1000.f, C.task_us[KtFrameCost::tk_post] / 1000.f,
+			    C.task_us[KtFrameCost::tk_bones] / 1000.f, C.task_us[KtFrameCost::tk_vision] / 1000.f,
+			    u32(C.task_n[KtFrameCost::tk_vision]),
+			    _max(_max(LONG(C.task_max_us[KtFrameCost::tk_pre]), LONG(C.task_max_us[KtFrameCost::tk_post])),
+			         _max(LONG(C.task_max_us[KtFrameCost::tk_bones]), LONG(C.task_max_us[KtFrameCost::tk_vision]))) / 1000.f);
 			if (C.zones)
 			{
 				KtLogicSum one;
@@ -578,7 +587,8 @@ void CRenderDevice::on_idle()
 		}
 		// kt (#1123): a level's loading starts the minute's tally of scheduled objects anew (pointers of the old level)
 		if ((!g_loading_events.empty() || !g_pGameLevel) && (g_kt_sched_tally.used || g_kt_sched_tally.all_t)) g_kt_sched_tally.clear();
-		kt_journal_frame(frame_ms, Device.Paused() != FALSE, IsMainMenuActive(), !g_loading_events.empty());
+		kt_journal_frame(frame_ms, Device.Paused() != FALSE, IsMainMenuActive(), !g_loading_events.empty() || kt_frame_loaded);
+		kt_frame_loaded = Device.dwPrecacheFrame != 0; // kt (#788): the frame about to run precaches - set before it runs
 		g_kt_frame.reset();
 		// kt (#942): this frame's parts of logic are counted only when its lines will tell them
 		g_kt_frame.zones_frame = g_kt_frame.zones && g_kt_frame.log_ms > 0.f && g_pGameLevel && g_loading_events.empty();
@@ -616,6 +626,7 @@ void CRenderDevice::on_idle()
 	{
 		// Loads lower the perf hub's gate, so the hub skips the frames they span
 		frame_record_on = false;
+		kt_frame_loaded = true; // kt (#788): the frame journal's load
 		{
 			PROF_EVENT("Loading...", PROF_CAT(UI));
 			if (g_loading_events.front()())

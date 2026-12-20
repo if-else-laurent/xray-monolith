@@ -17,6 +17,34 @@ void CLevel::cl_Process_Spawn(NET_Packet& P)
 	shared_str s_name;
 	P.r_stringZ(s_name);
 	PROF_EVENT("CLevel::cl_Process_Spawn", PROF_CAT(GameLogic));
+	// kt (#973, #905, Anomaly/GAMMA/Monolith): what each object costs the frame it goes online in (KtFrameCost) - the
+	// journal's "online" column and its "dearest"; the port of the journal to fresh Monolith left this scope out
+	struct kt_spawn_cost
+	{
+		KtFrameScope scope;
+		string128 name; // section:visual (#747) - the entity is gone by the time this is destroyed, so a copy
+		kt_spawn_cost(LPCSTR n) : scope(KtFrameCost::spawn)
+		{
+			name[0] = 0;
+			if (scope.on && n) strncpy_s(name, sizeof(name), n, _TRUNCATE); // a section of 128+ chars is cut, not fatal
+		}
+		void visual(LPCSTR v)
+		{
+			if (!scope.on || !v || !*v) return;
+			string256 both;
+			xr_sprintf(both, "%s:%s", name, v);
+			strncpy_s(name, sizeof(name), both, _TRUNCATE);
+		}
+		~kt_spawn_cost()
+		{
+			const float ms = scope.elapsed_ms();
+			if (scope.on && ms > g_kt_frame.worst_spawn_ms)
+			{
+				g_kt_frame.worst_spawn_ms = ms;
+				xr_strcpy(g_kt_frame.worst_spawn, name);
+			}
+		}
+	} kt_cost(s_name.c_str());
 
 	//Msg("cl_Process_Spawn spawning %s", s_name.c_str());
 
@@ -26,6 +54,7 @@ void CLevel::cl_Process_Spawn(NET_Packet& P)
 
 
 	E->Spawn_Read(P);
+	if (E->visual()) kt_cost.visual(E->visual()->get_visual());
 	if (E->s_flags.is(M_SPAWN_UPDATE))
 		E->UPDATE_Read(P);
 
