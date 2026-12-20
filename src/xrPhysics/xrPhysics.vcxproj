@@ -356,7 +356,7 @@
     <ClCompile Include="ActorCameraCollision.cpp" />
     <ClCompile Include="collisiondamagereceiver.cpp" />
     <ClCompile Include="console_vars.cpp" />
-    <ClCompile Include="kt_ph_ref.cpp" />
+    <ClCompile Include="ph_ref_guard.cpp" />
     <ClCompile Include="dcylinder\dCylinder.cpp" />
     <ClCompile Include="debug_output.cpp" />
     <ClCompile Include="DisablingParams.cpp" />
@@ -454,7 +454,7 @@
     <ClInclude Include="IPHStaticGeomShell.h" />
     <ClInclude Include="IPHWorld.h" />
     <ClInclude Include="IPhysicsShellHolder.h" />
-    <ClInclude Include="kt_ph_ref.h" />
+    <ClInclude Include="ph_ref_guard.h" />
     <ClInclude Include="iphysics_scripted.h" />
     <ClInclude Include="MathUtils.h" />
     <ClInclude Include="MathUtilsOde.h" />

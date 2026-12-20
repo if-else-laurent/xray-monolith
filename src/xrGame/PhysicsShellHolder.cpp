@@ -25,17 +25,17 @@
 #ifdef	DEBUG
 #include "../xrengine/objectdump.h"
 #endif
-#include "../xrPhysics/kt_ph_ref.h" // kt (#1124)
+#include "../xrPhysics/ph_ref_guard.h" // kt (#1124)
 CPhysicsShellHolder::CPhysicsShellHolder()
 {
 	init();
-	kt_ph_ref_born(this); // kt (#1124): a holder made where a freed one was is not that one
+	ph_ref_born(this); // kt (#1124): a holder made where a freed one was is not that one
 }
 
 CPhysicsShellHolder::~CPhysicsShellHolder()
 {
 	// kt (#1124, Anomaly/GAMMA/Monolith): remembered, so a geom left in the world naming it is caught by its name
-	kt_ph_ref_gone(this, ID(), cNameSect(), cName());
+	ph_ref_gone(this, ID(), cNameSect(), cName());
 	VERIFY(!m_pPhysicsShell);
 	//#ifndef MASTER_GOLD
 	//R_ASSERT( !m_pPhysicsShell );

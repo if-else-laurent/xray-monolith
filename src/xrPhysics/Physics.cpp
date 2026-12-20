@@ -23,7 +23,7 @@ extern CPHWorld* ph_world;
 ///////////////////////////////////////////////////////////////////
 
 #include "ExtendedGeom.h"
-#include "kt_ph_ref.h" // kt (#1124)
+#include "ph_ref_guard.h" // kt (#1124)
 //union dInfBytes dInfinityValue = {{0,0,0x80,0x7f}};
 //PhysicsStepTimeCallback		*physics_step_time_callback				= 0;
 
@@ -147,16 +147,10 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2, dJointGroupID jointGroup,
 		// below their remembered triangles were read in the freed model (soak, 2026-10-18)
 		kt_forget_static(usr_data_1);
 		kt_forget_static(usr_data_2);
-		// kt (#1124, Anomaly/GAMMA/Monolith): a geom naming a freed holder - skipped before any callback reads it. Only
-		// the contacts with object callbacks are looked at (they read ph_ref_object), every contact in a debug build.
-#ifdef DEBUG
-		if (kt_ph_ref_freed_pair(usr_data_1, usr_data_2))
+		// kt (#1124, Anomaly/GAMMA/Monolith): a geom naming a freed holder - skipped before the callbacks and
+		// InitContact (CPHActorCharacter's reads both sides' ph_ref_object) read it; see ph_ref_guard.h
+		if (ph_ref_freed_pair(g1, usr_data_1, g2, usr_data_2))
 			continue;
-#else
-		if (((usr_data_1 && usr_data_1->object_callbacks) || (usr_data_2 && usr_data_2->object_callbacks)) &&
-		    kt_ph_ref_freed_pair(usr_data_1, usr_data_2))
-			continue;
-#endif
 		///////////////////////////////////////////////////////////////////////////////////////////////////
 		if (usr_data_2) material_idx_2 = usr_data_2->material;
 		if (usr_data_1) material_idx_1 = usr_data_1->material;
