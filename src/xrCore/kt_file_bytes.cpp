@@ -51,8 +51,10 @@ IReader* kt_cached_r_open(LPCSTR full_path)
 				return nullptr;
 			if ((size_t)F->length() > kt_max_cached)
 				return F;
-			const u8* data = (const u8*)F->pointer();
-			it = bytes.emplace(key, xr_vector<u8>(data, data + F->length())).first;
+			it = bytes.emplace(key, xr_vector<u8>()).first;
+			it->second.resize((size_t)F->length()); // xr_vector has no iterator-range constructor
+			if (F->length())
+				CopyMemory(it->second.data(), F->pointer(), (size_t)F->length());
 			FS.r_close(F);
 			first = bytes.size() == 1;
 			++kt_misses;
