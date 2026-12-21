@@ -444,6 +444,13 @@ Fvector vertex_position(u32 level_vertex_id)
 
 void map_add_object_spot(u16 id, LPCSTR spot_type, LPCSTR text)
 {
+	// kt (#1153, Anomaly/GAMMA/Monolith): a kind map_spots.xml has not - a warning and no spot, not the FATAL of
+	// CMapLocation::LoadSpot
+	if (!MapSpotKindKnown(spot_type))
+	{
+		Msg("! level.map_add_object_spot: no kind [%s] in map_spots.xml, no spot for object %u", spot_type, u32(id));
+		return;
+	}
 	CMapLocation* ml = Level().MapManager().AddMapLocation(spot_type, id);
 	if (xr_strlen(text))
 	{
@@ -453,6 +460,13 @@ void map_add_object_spot(u16 id, LPCSTR spot_type, LPCSTR text)
 
 void map_add_object_spot_ser(u16 id, LPCSTR spot_type, LPCSTR text)
 {
+	// kt (#1153, Anomaly/GAMMA/Monolith): a kind map_spots.xml has not - a warning and no spot, not the FATAL of
+	// CMapLocation::LoadSpot
+	if (!MapSpotKindKnown(spot_type))
+	{
+		Msg("! level.map_add_object_spot_ser: no kind [%s] in map_spots.xml, no spot for object %u", spot_type, u32(id));
+		return;
+	}
 	CMapLocation* ml = Level().MapManager().AddMapLocation(spot_type, id);
 	if (xr_strlen(text))
 		ml->SetHint(text);
@@ -574,6 +588,13 @@ CUIStatic* map_get_minimap_spot_static(u16 id, LPCSTR spot_type)
 	declaration["width"] = xml->ReadAttribFlt(spot, 0, "width", 0.0f);
 	declaration["height"] = xml->ReadAttribFlt(spot, 0, "height", 0.0f);
 	return declaration;
+}
+
+// kt (#1153, Anomaly/GAMMA/Monolith): the kind is in map_spots.xml as this process read it - a mod's kinds added by
+// on_xml_read stay there after a load in the running game, while its Lua starts anew
+bool map_spot_kind_known(LPCSTR spot_type)
+{
+	return MapSpotKindKnown(spot_type);
 }
 
 u16 map_has_object_spot(u16 id, LPCSTR spot_type)
@@ -3422,6 +3443,7 @@ void CLevel::script_register(lua_State* L)
 			def("map_add_object_spot", map_add_object_spot),
 			def("map_remove_object_spot", map_remove_object_spot),
 			def("map_has_object_spot", map_has_object_spot),
+			def("map_spot_kind_known", map_spot_kind_known),
 			def("map_change_spot_hint", map_change_spot_hint),
 			def("map_manager", get_map_manager),
 

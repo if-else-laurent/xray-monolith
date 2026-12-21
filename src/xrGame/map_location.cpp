@@ -104,6 +104,17 @@ CUIXml* GetSpotXml()
 	return g_uiSpotXml;
 }
 
+// kt (#1153, Anomaly/GAMMA/Monolith): whether map_spots.xml, as this process read it, has the kind. The file is
+// read once a process (g_uiSpotXml), while a load in the running game starts Lua anew: a mod that adds its kinds as
+// the file is read (on_xml_read) cannot tell by itself after such a load whether they are in it. Reads the file now
+// if no spot did yet - as the first spot would, with the scripts' on_xml_read.
+bool MapSpotKindKnown(LPCSTR type)
+{
+	if (!type || !*type)
+		return false;
+	return GetSpotXml()->NavigateToNode(type, 0) != NULL;
+}
+
 bool GetMiniMapSpotPaths(LPCSTR type, string512& spot, string512& pointer)
 {
 	GetSpotXml();
@@ -133,7 +144,18 @@ void CMapLocation::LoadSpot(LPCSTR type, bool bReload)
 	XML_NODE* node = NULL;
 	string512 path_base, path;
 	xr_strcpy(path_base, type);
-	R_ASSERT3(g_uiSpotXml->NavigateToNode(path_base,0), "XML node not found in file map_spots.xml", path_base);
+	if (!g_uiSpotXml->NavigateToNode(path_base, 0))
+	{
+		// kt (#1153, Anomaly/GAMMA/Monolith): a kind the file has not was a FATAL here - a save keeping a spot of a
+		// mod not loaded now, or a mod's kinds missing from the file this process read before the mod's script was
+		// there. A warning; the location stays without a spot, as one of a kind with no level_map, mini_map or
+		// complex_spot does.
+		Msg("! XML node [%s] not found in file map_spots.xml: the map location of object %u has no spot", path_base,
+			u32(m_objectID));
+		if (!bReload)
+			DisableSpot();
+		return;
+	}
 	LPCSTR s = g_uiSpotXml->ReadAttrib(path_base, 0, "hint", "no hint");
 	SetHint(s);
 

@@ -15,6 +15,8 @@ CUIXml* GetSpotXml();
 
 // reads the mini map spot and pointer node names of a spot type, false when there is no spot
 bool GetMiniMapSpotPaths(LPCSTR type, string512& spot, string512& pointer);
+// kt (#1153): map_spots.xml of this process has the kind (reads the file if no spot did yet)
+bool MapSpotKindKnown(LPCSTR type);
 
 class CMapLocation : public IPureDestroyableObject
 {
