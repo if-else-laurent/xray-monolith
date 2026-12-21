@@ -30,15 +30,21 @@
 
 - **Только форк:** удалённый `fork` (`if-else-laurent/xray-monolith`); с `origin` (Monolith) — ни `fetch`, ни `pull`, ни `push`;
   взять из Monolith — по слову пользователя. Push в `fork` — его слово; без слова — только ветка `kt-*` для Actions, пока
-  стоит `~/.kt-zone/mac1-busy` или живой `~/.kt-zone/actions-ok` (`docs/decisions/hard-rules.md`, «Слово пользователя»).
+  стоит `~/.kt-zone/mac1-busy` или живой `~/.kt-zone/actions-ok` (`~/kyshtym-toddler-zone/docs/decisions/hard-rules.md`,
+  «Слово пользователя»).
 - **Линия одна — свежий Monolith** со слоями А (только wine, Windows не трогать) / Б (GAMMA без мира) / В (мир); ночи тоже
   (отсечка 22.12, #974). Новые правки — только сюда; `xray-monolith-seamless`, ветка `seamless-world` — только сверка необычного.
 - **Правка — ветка `kt-<что>-<N>` в своей папке** (`git worktree add ~/X-monolith/xray-monolith-<N> <основа>`), основа — ветка
-  кандидата из `docs/decisions/engine.md`, «Отсечка»; готовая — влита в линию до того, как швы её назовут (#488).
+  кандидата `kt-NNNN-pack-*` из `~/kyshtym-toddler-zone/docs/decisions/engine.md`, «Отсечка»; слить в линию (пачка
+  `kt-NNNN-pack-*` или голова модуля `kt-925-*`) — по слову пользователя, до того, как швы её назовут (#488); хук слияние
+  в движке не держит.
 - **Сначала чей дефект:** есть ли он без мира (чистая Anomaly) и без модов GAMMA. Коммит — заголовок `kt (#N, <цель>): что`,
-  последняя строка `Target: Anomaly | GAMMA | Monolith | world` (`docs/engine-compat.md`, «Где что чинится»); по-английски, с причиной.
+  последняя строка `Target: Anomaly | GAMMA | Monolith | world` (только документы — `docs`;
+  `~/kyshtym-toddler-zone/docs/engine-compat.md`, «Где что чинится»); по-английски, с причиной.
 - **Сборка** — из репозитория сборки: `KT_ENGINE=<папка> sh tools/sdk/build_engine.sh` (Parallels, замок `engine` берёт сам);
   идёт его игра, Мак 1 занят или замок держит другая сборка — Actions форка (`gh workflow run gamma-mt-fix.yml`,
-  `tools/sdk/fetch_engine.sh`); под его игрой Parallels нельзя. Готовые — `archives/engine/<имя>-<коммит>-local/`.
-- **Перед швами** — агент `engine-contract` (ревью ветки); какой движок стоит у места — `seams/*.json`, sha1 exe, не по памяти.
+  `tools/sdk/fetch_engine.sh`); под его игрой Parallels нельзя (хук). Готовые —
+  `~/kyshtym-toddler-zone/archives/engine/<имя>-<коммит>-local/`.
+- **Перед швами** — агент `engine-contract` (ревью ветки); какой движок стоит у места —
+  `~/kyshtym-toddler-zone/own-build/world/seams/*.json`, sha1 exe, не по памяти.
 <!-- kt-engine-shared:end -->
