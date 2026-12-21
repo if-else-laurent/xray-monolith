@@ -24,6 +24,7 @@
 #include <luabind/config.hpp>
 #include <luabind/luabind.hpp>
 #include <luabind/detail/find_best_match.hpp>
+#include <luabind/detail/instance_cache.hpp>
 
 namespace luabind { namespace detail { namespace free_functions {
 
@@ -44,6 +45,7 @@ namespace luabind { namespace detail { namespace free_functions {
         function_rep* rep = static_cast<function_rep*>(
             lua_touserdata(L, lua_upvalueindex(1))
         );
+        kt_note_call(rep, nullptr, rep->name()); // kt (#1179): the call census
 
         bool ambiguous = false;
         int min_match = std::numeric_limits<int>::max();

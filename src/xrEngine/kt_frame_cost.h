@@ -168,6 +168,9 @@ struct ENGINE_API KtFrameCost
 	float ph_ms;
 	u32 ph_steps, ph_awake, ph_bodies, ph_dozing;
 	void (*physics_take)(KtFrameCost&);
+	// kt (#1179): calls from Lua into C++ through luabind since the last take (console lua_call_stats 1, else 0) - the
+	// engine does not link luabind's census: the script engine sets this, the journal calls it once a frame
+	unsigned long (*luabind_take)();
 	void worst(float ms, float& worst_ms, char* name, size_t size, LPCSTR what)
 	{
 		if (ms <= worst_ms) return;
@@ -219,7 +222,7 @@ struct ENGINE_API KtFrameCost
 			task_max_us[t] = 0;
 		}
 	}
-	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), shader_n(0), shader_us(0), texture_n(0), texture_us(0), texture_kb(0), texture_live(0), texture_live_n(0), perf_s(60.f), journal(false), zones(true), zones_frame(false), physics_take(nullptr) { note[0] = 0; sched_step_thread = sched_rt_thread = 0; reset(); }
+	KtFrameCost() : main_thread(0), log_ms(0.f), changed_frame(0), lua_kb(0), present_at_ms(0), marks(0), shader_n(0), shader_us(0), texture_n(0), texture_us(0), texture_kb(0), texture_live(0), texture_live_n(0), perf_s(60.f), journal(false), zones(true), zones_frame(false), physics_take(nullptr), luabind_take(nullptr) { note[0] = 0; sched_step_thread = sched_rt_thread = 0; reset(); }
 	float perf_s; // -kt_perf_log <s>: the [kt perf] line of all frames every so many seconds, 0 off
 	bool journal; // the journal of every frame (#685); kt [perf] #925: off unless -kt_debug or -kt_frame_journal 1
 	// the stages are counted for the long-frame lines and for the journal: either keeps them on

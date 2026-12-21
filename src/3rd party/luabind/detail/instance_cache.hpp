@@ -63,4 +63,22 @@ namespace luabind { namespace detail
 
 	// The census since the last report, to out() line by line (the top classes by userdata made), then reset.
 	LUABIND_API void kt_push_report(void (*out)(const char*), double seconds, int top);
+
+	// kt [perf] #1179 (Anomaly/GAMMA/Monolith): the call census - how often scripts call into C++ through luabind,
+	// by exported method ("class:method", class_rep::function_dispatcher) and free function ("name()",
+	// free_functions::function_dispatcher). Constructors and properties are not counted. Console lua_call_stats:
+	// 0 - off (default; a call pays one test of this int), 1 - every call is counted by its rep (a hash lookup).
+	// Lua runs on one thread at a time, like the push census above; the total alone is atomic, for the journal.
+	LUABIND_API extern int g_kt_call_stats;
+	// key - the method_rep or function_rep (never dereferenced); cls - the class name or nullptr for a free function
+	LUABIND_API void kt_count_call(const void* key, const char* cls, const char* name);
+	inline void kt_note_call(const void* key, const char* cls, const char* name)
+	{
+		if (g_kt_call_stats) kt_count_call(key, cls, name);
+	}
+	// calls counted since the last take (the frame journal's lua_calls, once a frame); 0 while the census is off
+	LUABIND_API unsigned long kt_take_calls();
+	// The call census since the last report, to out() line by line (the top names by calls), then reset; out
+	// nullptr or seconds 0 - only reset.
+	LUABIND_API void kt_call_report(void (*out)(const char*), double seconds, int top);
 }}

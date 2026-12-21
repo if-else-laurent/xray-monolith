@@ -177,12 +177,13 @@ void kt_journal_open()
 		return;
 	}
 	string4096 head;
-	xr_sprintf(head, "# kt frame journal 5 (#685, #744, #745, #747, #762, #771, #791, #770, #794, #880, #793, #802); started %04u-%02u-%02u %02u:%02u:%02u; keys %s\n"
+	xr_sprintf(head, "# kt frame journal 5 (#685, #744, #745, #747, #762, #771, #791, #770, #794, #880, #793, #802, #1179); started %04u-%02u-%02u %02u:%02u:%02u; keys %s\n"
 	                 "frame,t,dt,present_dt,logic,render,present,limit,wait,stream,server,spawn,spawn_n,offline_n,destroy_ms,destroy_n,models,textures,lua_gc,"
 	                 "gt_hud,gt_sound,gt_sheduler,gt_parallel,gt_alife,gt_script_gc,gt_mt,gt_gc,gc_steps,lua_mb,objects,lights_s,lights_u,gpu,gpu_lag,shaders,shader_ms,lua_kb,gc_max,x,y,z,state,marks,note,spawn_what,texture_what,model_what,shader_what,frame_what,ui_what,sched_n,sched_ms,sched_lua,sched_reg,sched_what,sched_classes,rt_ms,rt_lua,stalker_parts,draws,tris,details,shadow_draws,"
 	                 "task_pre,task_post,task_bones,task_vision,vision_n,task_max,"
 	                 "ph_ms,ph_steps,ph_active,ph_bodies,ph_dozing,"
-	                 "tex_n,tex_ms,tex_mb,tex_held_mb,tex_held_n\n",
+	                 "tex_n,tex_ms,tex_mb,tex_held_mb,tex_held_n,"
+	                 "lua_calls\n",
 	           t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, Core.Params);
 	fwrite(head, 1, xr_strlen(head), kt_journal.file);
 	fflush(kt_journal.file);
@@ -418,6 +419,10 @@ ENGINE_API void kt_journal_frame(float frame_ms, bool paused, bool menu, bool lo
 	kt_num(line, float(InterlockedExchange(&C.texture_kb, 0)) / 1024.f);
 	kt_num(line, float(double(InterlockedCompareExchange64(&C.texture_live, 0, 0)) / (1024.0 * 1024.0)));
 	xr_sprintf(b, "%u", u32(C.texture_live_n));
+	line += b;
+	// kt (#1179): calls from Lua into C++ through luabind this frame (0 unless lua_call_stats 1); not the [kt logic]
+	// line's "lua xN", which counts the other way, C++ into Lua
+	xr_sprintf(b, ",%u", C.luabind_take ? u32(C.luabind_take()) : 0u);
 	line += b;
 	line += '\n';
 	// kt (#1123): a frame whose scheduled objects took 20 ms or more - its dearest ones on a line of their own

@@ -392,6 +392,8 @@ void CScriptEngine::setup_callbacks()
 	// kt (#942): the main thread's calls into Lua by function, for the [kt logic] lines
 	::luabind::detail::kt_pcall_enter = kt_lua_enter;
 	::luabind::detail::kt_pcall_leave = kt_lua_leave;
+	// kt (#1179): the frame journal's lua_calls - luabind's call census, taken once a frame
+	g_kt_frame.luabind_take = ::luabind::detail::kt_take_calls;
 
 #if !XRAY_EXCEPTIONS
 	::luabind::set_cast_failed_callback(lua_cast_failed);

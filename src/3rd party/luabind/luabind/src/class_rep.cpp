@@ -27,6 +27,7 @@
 #include <luabind/detail/find_best_match.hpp>
 #include <luabind/detail/instance_cache.hpp>
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <string>
 #include <unordered_map>
@@ -618,6 +619,7 @@ int luabind::detail::class_rep::function_dispatcher(lua_State* L)
 
 	method_rep* rep = static_cast<method_rep*>(lua_touserdata(L, lua_upvalueindex(1)));
 	int force_static_call = lua_toboolean(L, lua_upvalueindex(2));
+	kt_note_call(rep, rep->crep ? rep->crep->name() : "?", rep->name); // kt (#1179): the call census
 
 	bool ambiguous = false;
 	int match_index = -1;
@@ -1725,6 +1727,7 @@ namespace luabind { namespace detail
 			lua_newtable(L);
 			lua_rawset(L, LUA_REGISTRYINDEX);
 			kt_census().clear(); // a new lua_State: the old one's class_reps are gone
+			kt_call_report(nullptr, 0., 0); // and its method_reps and function_reps (#1179)
 		}
 		else
 			lua_pop(L, 1);
@@ -1763,6 +1766,92 @@ namespace luabind { namespace detail
 			std::snprintf(line, sizeof(line), "[kt wrap] %8.0f/s %5.1f%%  %-32s wrappers %.0f/s, owned %.0f/s, from cache %.0f/s",
 			              order[i].first / seconds, made ? 100. * order[i].first / made : 0., r.name.c_str(),
 			              r.n[kt_push_ref] / seconds, r.n[kt_push_owned] / seconds, r.n[kt_push_hit] / seconds);
+			out(line);
+		}
+		rows.clear();
+	}
+}}
+
+// kt [perf] #1179 (Anomaly/GAMMA/Monolith): the call census - see detail/instance_cache.hpp.
+namespace luabind { namespace detail
+{
+	int g_kt_call_stats = 0;
+
+	namespace
+	{
+		std::atomic<unsigned long> kt_calls_frame{0};
+
+		// keyed by the rep's address, its name taken at the first call (a rep may die before the report)
+		struct kt_call_row
+		{
+			std::string name;
+			unsigned long long n;
+		};
+		std::unordered_map<const void*, kt_call_row>& kt_call_census()
+		{
+			static std::unordered_map<const void*, kt_call_row> rows;
+			return rows;
+		}
+	}
+
+	void kt_count_call(const void* key, const char* cls, const char* name)
+	{
+		kt_calls_frame.fetch_add(1, std::memory_order_relaxed);
+		auto& rows = kt_call_census();
+		auto it = rows.find(key);
+		if (it == rows.end())
+		{
+			kt_call_row row;
+			if (cls)
+			{
+				row.name = cls;
+				row.name += ':';
+				row.name += name ? name : "?";
+			}
+			else
+			{
+				row.name = name ? name : "?";
+				row.name += "()";
+			}
+			row.n = 0;
+			it = rows.emplace(key, std::move(row)).first;
+		}
+		++it->second.n;
+	}
+
+	unsigned long kt_take_calls()
+	{
+		return kt_calls_frame.exchange(0, std::memory_order_relaxed);
+	}
+
+	void kt_call_report(void (*out)(const char*), double seconds, int top)
+	{
+		auto& rows = kt_call_census();
+		if (!out || seconds <= 0.)
+		{
+			rows.clear();
+			return;
+		}
+		// rows are by rep: two reps of one name (the same method bound in two scopes) are summed for the report
+		std::unordered_map<std::string, unsigned long long> by_name;
+		unsigned long long all = 0;
+		for (const auto& kv : rows)
+		{
+			by_name[kv.second.name] += kv.second.n;
+			all += kv.second.n;
+		}
+		std::vector<std::pair<unsigned long long, const std::string*>> order;
+		order.reserve(by_name.size());
+		for (const auto& kv : by_name) order.emplace_back(kv.second, &kv.first);
+		std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+		char line[512];
+		std::snprintf(line, sizeof(line), "[kt luabind] %.0f calls a second from Lua into C++ over %.0f s; %u names",
+		              all / seconds, seconds, unsigned(by_name.size()));
+		out(line);
+		for (size_t i = 0; i < order.size() && int(i) < top; ++i)
+		{
+			std::snprintf(line, sizeof(line), "[kt luabind] %8.0f/s %5.1f%%  %s", order[i].first / seconds,
+			              all ? 100. * order[i].first / all : 0., order[i].second->c_str());
 			out(line);
 		}
 		rows.clear();
