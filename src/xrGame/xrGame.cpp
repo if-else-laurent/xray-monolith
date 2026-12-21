@@ -28,10 +28,10 @@ extern "C" {
 DLL_API DLL_Pure* __cdecl xrFactory_Create(CLASS_ID clsid)
 {
 	DLL_Pure* object = object_factory().client_object(clsid);
-#ifdef DEBUG
-		if (!object)
-			return			(0);
-#endif
+	// kt (#1157, Anomaly/GAMMA/Monolith): the null check was DEBUG only - in a release build a script class whose
+	// constructor failed (the main menu, MAIN_MNU) crashed here writing CLS_ID at 0x8; callers check for null
+	if (!object)
+		return (0);
 	object->CLS_ID = clsid;
 	return (object);
 }

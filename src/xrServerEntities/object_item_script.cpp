@@ -21,11 +21,30 @@ ObjectFactory::CLIENT_BASE_CLASS* CObjectItemScript::client_object() const
 		object = ::luabind::object_cast<ObjectFactory::CLIENT_SCRIPT_BASE_CLASS*>(
 			m_client_creator(), ::luabind::adopt<::luabind::result>());
 	}
-	catch (...)
+	catch (const std::exception& e)
 	{
+		// kt (#1157, Anomaly/GAMMA/Monolith): the failure used to be silent and the caller went on with a null
+		// object (the main menu: a write to 0x8 in xrFactory_Create); now the class and the reason are logged
+		string16 clsid_text;
+		CLSID2TEXT(clsid(), clsid_text);
+		Msg("! [kt] script class [%s] (%s): its constructor threw [%s]", *script_clsid(), clsid_text, e.what());
 		return (0);
 	}
-	R_ASSERT(object);
+	catch (...)
+	{
+		string16 clsid_text;
+		CLSID2TEXT(clsid(), clsid_text);
+		Msg("! [kt] script class [%s] (%s): its constructor threw an exception", *script_clsid(), clsid_text);
+		return (0);
+	}
+	if (!object)
+	{
+		// kt (#1157): the Lua constructor returned nil or an object of another class
+		string16 clsid_text;
+		CLSID2TEXT(clsid(), clsid_text);
+		Msg("! [kt] script class [%s] (%s): its constructor gave no object", *script_clsid(), clsid_text);
+		return (0);
+	}
 	return (object->_construct());
 }
 

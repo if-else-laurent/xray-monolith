@@ -202,7 +202,14 @@ void CMainMenu::Activate(bool bActivate)
 
 		m_Flags.set(flRestoreCursor, GetUICursor().IsVisible());
 
-		if (!ReloadUI()) return;
+		if (!ReloadUI())
+		{
+			// kt (#1157, Anomaly/GAMMA/Monolith): the menu could not be made (ReloadUI logged why): give back the
+			// sound paused above and say so, instead of leaving the game half-paused with no menu
+			Msg("! [kt] main menu: its window could not be created, the menu stays closed");
+			Device.Pause(FALSE, FALSE, TRUE, "mm_activate1");
+			return;
+		}
 
 		m_Flags.set(flRestoreConsole, Console->bVisible);
 
@@ -301,6 +308,7 @@ bool CMainMenu::ReloadUI()
 	DLL_Pure* dlg = NEW_INSTANCE(TEXT2CLSID("MAIN_MNU"));
 	if (!dlg)
 	{
+		Msg("! [kt] main menu: NEW_INSTANCE(MAIN_MNU) gave no object (#1157)");
 		m_Flags.set(flActive | flNeedChangeCapture,FALSE);
 		return false;
 	}
@@ -550,8 +558,9 @@ void CMainMenu::OnFrame()
 		bool b_is_16_9 = (float)Device.dwWidth / (float)Device.dwHeight > (UI_BASE_WIDTH / UI_BASE_HEIGHT + 0.01f);
 		if (b_is_16_9 != m_activatedScreenRatio)
 		{
-			ReloadUI();
-			m_startDialog->SendMessage(m_startDialog, MAIN_MENU_RELOADED, NULL);
+			// kt (#1157): a failed reload leaves no dialog to tell
+			if (ReloadUI() && m_startDialog)
+				m_startDialog->SendMessage(m_startDialog, MAIN_MENU_RELOADED, NULL);
 		}
 	}
 }
