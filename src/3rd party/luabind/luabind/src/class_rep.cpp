@@ -619,7 +619,7 @@ int luabind::detail::class_rep::function_dispatcher(lua_State* L)
 
 	method_rep* rep = static_cast<method_rep*>(lua_touserdata(L, lua_upvalueindex(1)));
 	int force_static_call = lua_toboolean(L, lua_upvalueindex(2));
-	kt_note_call(rep, rep->crep ? rep->crep->name() : "?", rep->name); // kt (#1179): the call census
+	kt_note_call(rep); // kt (#1179): the call census
 
 	bool ambiguous = false;
 	int match_index = -1;
@@ -1817,6 +1817,11 @@ namespace luabind { namespace detail
 			it = rows.emplace(key, std::move(row)).first;
 		}
 		++it->second.n;
+	}
+
+	void kt_count_method_call(const method_rep* rep)
+	{
+		kt_count_call(rep, rep->crep ? rep->crep->name() : "?", rep->name);
 	}
 
 	unsigned long kt_take_calls()

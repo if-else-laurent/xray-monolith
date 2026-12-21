@@ -40,12 +40,22 @@ namespace luabind { namespace detail { namespace free_functions {
             m_overloads.push_back(o);
     }
 
+    } // namespace free_functions
+
+    // kt (#1179): the call census of a free function - see detail/instance_cache.hpp
+    void kt_count_free_call(const free_functions::function_rep* rep)
+    {
+        kt_count_call(rep, nullptr, rep->name());
+    }
+
+    namespace free_functions {
+
     int function_dispatcher(lua_State* L)
     {
         function_rep* rep = static_cast<function_rep*>(
             lua_touserdata(L, lua_upvalueindex(1))
         );
-        kt_note_call(rep, nullptr, rep->name()); // kt (#1179): the call census
+        kt_note_call(rep); // kt (#1179): the call census
 
         bool ambiguous = false;
         int min_match = std::numeric_limits<int>::max();

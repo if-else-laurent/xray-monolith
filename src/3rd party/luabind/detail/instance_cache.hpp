@@ -70,11 +70,21 @@ namespace luabind { namespace detail
 	// 0 - off (default; a call pays one test of this int), 1 - every call is counted by its rep (a hash lookup).
 	// Lua runs on one thread at a time, like the push census above; the total alone is atomic, for the journal.
 	LUABIND_API extern int g_kt_call_stats;
-	// key - the method_rep or function_rep (never dereferenced); cls - the class name or nullptr for a free function
+	// key - the method_rep or function_rep (never dereferenced after this call); cls - the class name or nullptr for
+	// a free function
 	LUABIND_API void kt_count_call(const void* key, const char* cls, const char* name);
-	inline void kt_note_call(const void* key, const char* cls, const char* name)
+	struct method_rep;
+	namespace free_functions { struct function_rep; }
+	// the names are read only once the census is on: off, a call pays the test of the int alone
+	LUABIND_API void kt_count_method_call(const method_rep* rep);
+	LUABIND_API void kt_count_free_call(const free_functions::function_rep* rep);
+	inline void kt_note_call(const method_rep* rep)
 	{
-		if (g_kt_call_stats) kt_count_call(key, cls, name);
+		if (g_kt_call_stats) kt_count_method_call(rep);
+	}
+	inline void kt_note_call(const free_functions::function_rep* rep)
+	{
+		if (g_kt_call_stats) kt_count_free_call(rep);
 	}
 	// calls counted since the last take (the frame journal's lua_calls, once a frame); 0 while the census is off
 	LUABIND_API unsigned long kt_take_calls();
