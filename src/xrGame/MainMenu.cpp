@@ -563,7 +563,10 @@ void CMainMenu::OnFrame()
 			if (ReloadUI())
 				m_startDialog->SendMessage(m_startDialog, MAIN_MENU_RELOADED, NULL);
 			else
+			{
+				m_Flags.set(flActive, TRUE); // Activate() returns at once when the flag already says closed
 				Activate(false);
+			}
 		}
 	}
 }
