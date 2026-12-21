@@ -16,42 +16,44 @@
 #	include "attachable_item.h"
 
 // kt (#1157, Anomaly/GAMMA/Monolith): xrGame and luabind are built without /EH, so the catch (...) that stood here
-// swallowed structured exceptions too - an access violation inside the Lua constructor or a LuaJIT error that its
-// pcall did not take - and the caller went on with a null object (the main menu: a write to 0x8 in
-// xrFactory_Create, 20.12 23:04). The creator now runs under __try: the code and the address of the exception and
-// the Lua stack at that moment are logged, the null is still returned.
-static DWORD kt_factory_code = 0;
-static void* kt_factory_address = nullptr;
+// swallowed structured exceptions too - an access violation inside the Lua constructor (LuaJIT's pcall takes its own
+// errors and C++ exceptions first, never an access violation) - and the caller went on with a null object (the main
+// menu: a write to 0x8 in xrFactory_Create, 20.12 23:04: the place of the real fault lost). The creator now runs
+// under __try: the filter logs the code, the address and the Lua stack at that moment; a C++ exception still gives
+// a null object, any other exception goes on to the crash handler, whose dump names the real place - going on after
+// an access violation without unwinding (no /EH) would leave locks and half-made objects behind.
+static DWORD factory_code = 0;
+static void* factory_address = nullptr;
 
-static int kt_factory_filter(EXCEPTION_POINTERS* info)
+static int factory_filter(EXCEPTION_POINTERS* info)
 {
-	kt_factory_code = info->ExceptionRecord->ExceptionCode;
-	kt_factory_address = info->ExceptionRecord->ExceptionAddress;
+	factory_code = info->ExceptionRecord->ExceptionCode;
+	factory_address = info->ExceptionRecord->ExceptionAddress;
 	__try
 	{
-		Msg("! [kt] script class factory: exception 0x%08x at 0x%p (exe base 0x%p), the Lua stack:", kt_factory_code,
-		    kt_factory_address, (void*)GetModuleHandle(NULL));
+		Msg("! [kt] script class factory: exception 0x%08x at 0x%p (exe base 0x%p), the Lua stack:", factory_code,
+		    factory_address, (void*)GetModuleHandle(NULL));
 		ai().script_engine().print_stack();
 	}
 	__except (EXCEPTION_EXECUTE_HANDLER)
 	{
 	}
-	return EXCEPTION_EXECUTE_HANDLER;
+	return factory_code == 0xE06D7363 ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH;
 }
 
-static __declspec(noinline) ObjectFactory::CLIENT_SCRIPT_BASE_CLASS* kt_factory_create(const ::luabind::object& creator)
+static __declspec(noinline) ObjectFactory::CLIENT_SCRIPT_BASE_CLASS* factory_create(const ::luabind::object& creator)
 {
 	return ::luabind::object_cast<ObjectFactory::CLIENT_SCRIPT_BASE_CLASS*>(
 		creator(), ::luabind::adopt<::luabind::result>());
 }
 
-static ObjectFactory::CLIENT_SCRIPT_BASE_CLASS* kt_factory_create_guarded(const ::luabind::object& creator, bool& failed)
+static ObjectFactory::CLIENT_SCRIPT_BASE_CLASS* factory_create_guarded(const ::luabind::object& creator, bool& failed)
 {
 	__try
 	{
-		return kt_factory_create(creator);
+		return factory_create(creator);
 	}
-	__except (kt_factory_filter(GetExceptionInformation()))
+	__except (factory_filter(GetExceptionInformation()))
 	{
 		failed = true;
 		return nullptr;
@@ -61,14 +63,14 @@ static ObjectFactory::CLIENT_SCRIPT_BASE_CLASS* kt_factory_create_guarded(const 
 ObjectFactory::CLIENT_BASE_CLASS* CObjectItemScript::client_object() const
 {
 	bool failed = false;
-	ObjectFactory::CLIENT_SCRIPT_BASE_CLASS* object = kt_factory_create_guarded(m_client_creator, failed);
+	ObjectFactory::CLIENT_SCRIPT_BASE_CLASS* object = factory_create_guarded(m_client_creator, failed);
 	if (failed || !object)
 	{
 		string16 clsid_text;
 		CLSID2TEXT(clsid(), clsid_text);
 		if (failed)
-			Msg("! [kt] script class [%s] (%s): its constructor raised exception 0x%08x, no object made",
-			    *script_clsid(), clsid_text, kt_factory_code);
+			Msg("! [kt] script class [%s] (%s): its constructor threw a C++ exception (0x%08x), no object made",
+			    *script_clsid(), clsid_text, factory_code);
 		else
 			Msg("! [kt] script class [%s] (%s): its constructor gave no object", *script_clsid(), clsid_text);
 		return (0);

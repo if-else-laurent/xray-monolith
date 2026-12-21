@@ -558,9 +558,12 @@ void CMainMenu::OnFrame()
 		bool b_is_16_9 = (float)Device.dwWidth / (float)Device.dwHeight > (UI_BASE_WIDTH / UI_BASE_HEIGHT + 0.01f);
 		if (b_is_16_9 != m_activatedScreenRatio)
 		{
-			// kt (#1157): a failed reload leaves no dialog to tell
-			if (ReloadUI() && m_startDialog)
+			// kt (#1157): a failed reload leaves no dialog: the menu is closed the whole way (level, pause), not
+			// left hanging with flActive dropped by ReloadUI
+			if (ReloadUI())
 				m_startDialog->SendMessage(m_startDialog, MAIN_MENU_RELOADED, NULL);
+			else
+				Activate(false);
 		}
 	}
 }

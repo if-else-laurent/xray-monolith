@@ -30,6 +30,13 @@ void IGame_ObjectPool::prefetch()
 		CLASS_ID CLS = pSettings->r_clsid(item.first.c_str(), "class");
 		p_count++;
 		CObject* pObject = (CObject*)NEW_INSTANCE(CLS);
+		if (!pObject)
+		{
+			// kt (#1157, Anomaly/GAMMA/Monolith): a script class whose constructor failed gives null now (the
+			// factory logged why), as create() below already handles
+			Msg("! [kt] prefetch: no object for section [%s]", item.first.c_str());
+			continue;
+		}
 		pObject->Load(item.first.c_str());
 		VERIFY2(pObject->cNameSect().c_str(), item.first.c_str());
 		m_PrefetchObjects.push_back(pObject);
