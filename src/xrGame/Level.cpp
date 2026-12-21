@@ -1796,7 +1796,7 @@ static void kt_wrap_report()
 
 // kt [perf] #1179 (Anomaly/GAMMA/Monolith): the call census of luabind (console lua_call_stats 1) - a [kt luabind]
 // report a minute: how many calls a second the scripts make into C++ through exported methods and free functions,
-// and the top 25 of them by name. The same clock as kt_wrap_report; the frame journal's lua_calls takes the total.
+// and the top 25 of them by name. The same clock as kt_wrap_report; the frame journal's lb_calls takes the total.
 static void luabind_call_tick()
 {
 	static u32 since_ms = 0;
@@ -1805,20 +1805,20 @@ static void luabind_call_tick()
 	{
 		if (since_ms)
 		{
-			::luabind::detail::kt_call_report(nullptr, 0., 0); // drop what was counted
+			::luabind::detail::call_census_report(nullptr, 0., 0); // drop what was counted
 			since_ms = 0;
 		}
 		return;
 	}
 	if (!since_ms)
 	{
-		::luabind::detail::kt_call_report(nullptr, 0., 0);
+		::luabind::detail::call_census_report(nullptr, 0., 0);
 		since_ms = now ? now : 1;
 		return;
 	}
 	if (now - since_ms < 60000)
 		return;
-	::luabind::detail::kt_call_report([](const char* line) { Msg("%s", line); }, (now - since_ms) / 1000., 25);
+	::luabind::detail::call_census_report([](const char* line) { Msg("%s", line); }, (now - since_ms) / 1000., 25);
 	since_ms = now;
 }
 

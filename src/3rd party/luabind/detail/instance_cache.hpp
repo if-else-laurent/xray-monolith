@@ -86,9 +86,9 @@ namespace luabind { namespace detail
 	{
 		if (g_kt_call_stats) kt_count_free_call(rep);
 	}
-	// calls counted since the last take (the frame journal's lua_calls, once a frame); 0 while the census is off
-	LUABIND_API unsigned long kt_take_calls();
+	// calls counted since the last take (the frame journal's lb_calls, once a frame); 0 while the census is off
+	LUABIND_API unsigned long call_census_take();
 	// The call census since the last report, to out() line by line (the top names by calls), then reset; out
 	// nullptr or seconds 0 - only reset.
-	LUABIND_API void kt_call_report(void (*out)(const char*), double seconds, int top);
+	LUABIND_API void call_census_report(void (*out)(const char*), double seconds, int top);
 }}

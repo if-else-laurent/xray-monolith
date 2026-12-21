@@ -183,7 +183,7 @@ void kt_journal_open()
 	                 "task_pre,task_post,task_bones,task_vision,vision_n,task_max,"
 	                 "ph_ms,ph_steps,ph_active,ph_bodies,ph_dozing,"
 	                 "tex_n,tex_ms,tex_mb,tex_held_mb,tex_held_n,"
-	                 "lua_calls\n",
+	                 "lb_calls\n",
 	           t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, Core.Params);
 	fwrite(head, 1, xr_strlen(head), kt_journal.file);
 	fflush(kt_journal.file);

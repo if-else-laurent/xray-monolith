@@ -1727,7 +1727,7 @@ namespace luabind { namespace detail
 			lua_newtable(L);
 			lua_rawset(L, LUA_REGISTRYINDEX);
 			kt_census().clear(); // a new lua_State: the old one's class_reps are gone
-			kt_call_report(nullptr, 0., 0); // and its method_reps and function_reps (#1179)
+			call_census_report(nullptr, 0., 0); // and its method_reps and function_reps (#1179)
 		}
 		else
 			lua_pop(L, 1);
@@ -1824,12 +1824,12 @@ namespace luabind { namespace detail
 		kt_count_call(rep, rep->crep ? rep->crep->name() : "?", rep->name);
 	}
 
-	unsigned long kt_take_calls()
+	unsigned long call_census_take()
 	{
 		return kt_calls_frame.exchange(0, std::memory_order_relaxed);
 	}
 
-	void kt_call_report(void (*out)(const char*), double seconds, int top)
+	void call_census_report(void (*out)(const char*), double seconds, int top)
 	{
 		auto& rows = kt_call_census();
 		if (!out || seconds <= 0.)
