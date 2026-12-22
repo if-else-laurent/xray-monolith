@@ -60,7 +60,15 @@ void CMovementManager::process_game_path()
 
 		if (m_path_state != ePathStateTeleport)
 		{
-			if (!level_path().actual() && (m_path_state > ePathStateBuildLevelPath))
+			// kt (#870, engine-contract 22.12): the stop at the world's edge waits in PathCompleted with the game path's next
+			// vertex off the world; a level path made inactual while it stands there (a load, a new restriction, the path
+			// built anew from the edge) must not send it to build a level path to that vertex - its level_vertex_id is a
+			// node of another level.ai, not of the world's merged one. A new destination still drops the game path below.
+			const bool kt_edge_stop = g_kt_chunk.active && (m_path_state == ePathStatePathCompleted) && game_path().actual() &&
+				(game_path().intermediate_index() < game_path().path().size()) &&
+				(ai().game_graph().vertex(game_path().intermediate_vertex_id())->level_id() !=
+					ai().game_graph().vertex(object().ai_location().game_vertex_id())->level_id());
+			if (!kt_edge_stop && !level_path().actual() && (m_path_state > ePathStateBuildLevelPath))
 				m_path_state = ePathStateBuildLevelPath;
 
 			if (!game_path().actual() && (m_path_state > ePathStateBuildGamePath))
