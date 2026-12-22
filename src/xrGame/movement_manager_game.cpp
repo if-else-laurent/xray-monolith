@@ -119,15 +119,28 @@ void CMovementManager::process_game_path()
 					                                                                                     intermediate_vertex_id())
 				                                                                                     ->level_id())
 				{
-					m_path_state = ePathStateTeleport;
-					// kt (#404, #441): in the world the levels of the world are one level of the graph; a path that
-					// leads off them (a target on Agroprom) teleports the object to the next level's vertex, as the
-					// game does, and the movement waits in this state for good if that does not take it away.
+					// kt (#404, #441, #870): in the world the levels of the world are one level of the graph; a path that
+					// leads off them (a target on Agroprom) used to teleport the object to the next level's vertex, as the
+					// game does: an online member then stood off the world, was brought back by its squad (#349) and went
+					// again (#866, 211 returns in 26 s). Now the path ends on the last vertex of the world: the object
+					// stands at the edge, online, until its destination changes (set_dest_vertex drops the path's
+					// actuality, the state goes back to building) or the squad goes offline and walks on by the graph.
 					if (g_kt_chunk.active)
-						Msg("* [kt path] [%s] id %u: the game path goes off the world at vertex %u (%s), from vertex %u - teleported (#404)",
+					{
+						// the target too: one in the world behind a path through another level stands here for good
+						const u32 kt_dest = game_dest_vertex_id();
+						const bool kt_dest_in = ai().game_graph().vertex(kt_dest)->level_id() ==
+							ai().game_graph().vertex(object().ai_location().game_vertex_id())->level_id();
+						Msg("* [kt path] [%s] id %u: the game path goes off the world at vertex %u (%s), from vertex %u - stops at the edge (#870); target %u (%s, %s)",
 						    object().cName().c_str(), u32(object().ID()), u32(game_path().intermediate_vertex_id()),
 						    ai().game_graph().header().level(ai().game_graph().vertex(game_path().intermediate_vertex_id())->level_id()).name().c_str(),
-						    u32(object().ai_location().game_vertex_id()));
+						    u32(object().ai_location().game_vertex_id()), kt_dest,
+						    ai().game_graph().header().level(ai().game_graph().kt_level(kt_dest)).name().c_str(),
+						    kt_dest_in ? "in the world" : "off the world");
+						m_path_state = ePathStatePathCompleted;
+						break;
+					}
+					m_path_state = ePathStateTeleport;
 					VERIFY(ai().get_alife());
 					VERIFY(
 						ai().alife().graph().level().level_id() == ai().game_graph().vertex(object().ai_location().
