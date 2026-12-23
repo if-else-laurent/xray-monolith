@@ -195,6 +195,15 @@ void dxRenderDeviceRender::Reset(HWND hWnd, u32& dwWidth, u32& dwHeight, float& 
 	dwHeight = HW.DevPP.BackBufferHeight;
 #endif	//	USE_DX10
 
+#if defined(USE_DX11)
+	// kt (#1188, Monolith): the render targets are made by reset_end() from Target_*/Real_*, which only device creation
+	// set. After a reset that changed the size (a windowed game takes its window's client area) they kept the old one
+	// beside a base depth buffer of the new one: such a pair cannot be bound together, the whole scene stayed black
+	Device.Target_Width = dwWidth;
+	Device.Target_Height = dwHeight;
+	Device.Device_CalcUpscaling();
+#endif
+
 	fWidth_2 = float(dwWidth / 2);
 	fHeight_2 = float(dwHeight / 2);
 	Resources->reset_end();
